@@ -35,7 +35,7 @@ const VirtualLab = (() => {
     return stops[stops.length - 1][1];
   }
   const cabbageName = ph => ph < 3 ? '紅色' : ph < 6 ? '粉紅色' : ph < 7.6 ? '紫色' : ph < 9 ? '藍色' : ph < 11.5 ? '藍綠色' : '黃綠色';
-  const nature = ph => ph < 6.5 ? '酸性' : ph < 7.6 ? '中性' : '鹼性';
+  const nature = ph => ph < 6 ? '酸性' : ph < 7.6 ? '接近中性' : '鹼性';
 
   /* 微觀粒子種類 */
   const SPECIES = {
@@ -88,8 +88,19 @@ const VirtualLab = (() => {
               <button class="vbtn" data-liq="water" data-ml="20">💧 清水 20 mL</button>
             </div>
           </div>
+          <div class="vp-sec titr">
+            <h3>③ 中和滴定（一滴一滴加）</h3>
+            <p class="hint-s">先倒白醋、滴高麗菜汁，再用小蘇打水一滴一滴加、邊攪拌邊看顏色，讓它停在<b>紫色</b>。加過頭了，就補一滴白醋。</p>
+            <div class="vp-row">
+              <button class="vbtn" data-drop="bicarb">💧 小蘇打水 1 mL</button>
+              <button class="vbtn" data-drop="vinegar">💧 白醋 1 mL</button>
+            </div>
+            <div class="phbar" aria-hidden="true"><span class="phmark" id="phmark"></span></div>
+            <div class="phlabels"><span>酸 紅</span><span>粉紅</span><span>中性 紫</span><span>藍</span><span>鹼 綠</span></div>
+            <p class="hint-s" id="phnow">滴入紫色高麗菜汁後，這裡會顯示目前顏色。</p>
+          </div>
           <div class="vp-sec">
-            <h3>③ 操作與檢測</h3>
+            <h3>④ 操作與檢測</h3>
             <div class="vp-row">
               <button class="vbtn" id="vl-stir">🥢 按住攪拌</button>
               <button class="vbtn" data-ind="cabbage">🟣 滴紫色高麗菜汁</button>
@@ -183,7 +194,7 @@ const VirtualLab = (() => {
       if (OH > 1e-5) return Math.min(13, 14 + Math.log10(OH));
       if (HC > 1e-6) return C > 1e-6 ? Math.min(7.2, 3.1 + Math.log10(C / HC)) : 0.5 * (3.1 - Math.log10(HC));
       if (HA > 1e-6) return A > 1e-6 ? Math.min(7.2, Math.max(2.4, 4.76 + Math.log10(A / HA))) : 0.5 * (4.76 - Math.log10(HA));
-      if (bic > 1e-5) return 8.3;
+      if (bic > 1e-5) return (A > 1e-6 || C > 1e-6) ? Math.min(8.3, 7.0 + 1.3 * Math.min(1, bic / 0.03)) : 8.3;
       if (A > 1e-6 || C > 1e-6) return 7.2;
       return 7.0;
     }
@@ -219,6 +230,7 @@ const VirtualLab = (() => {
     root.querySelectorAll('[data-liq]').forEach(b => b.addEventListener('click', () => {
       anims.push({ kind: 'pour', t: 0, dur: 1.4, liq: b.dataset.liq, ml: Number(b.dataset.ml), done: false });
     }));
+    root.querySelectorAll('[data-drop]').forEach(b => b.addEventListener('click', () => anims.push({ kind: 'drop1', t: 0, dur: 0.9, what: b.dataset.drop, done: false })));
     root.querySelector('[data-ind]').addEventListener('click', () => anims.push({ kind: 'dropper', t: 0, dur: 1.3, done: false }));
     root.querySelectorAll('[data-paper]').forEach(b => b.addEventListener('click', () => { S.paper = b.dataset.paper; S.paperT = 0; S.paperLogged = false; }));
     const stir = $('#vl-stir');
@@ -253,6 +265,14 @@ const VirtualLab = (() => {
           if (!a.done && a.t > 0.5) {
             a.done = true; S.water += a.ml; S.mix = Math.min(S.mix, 0.35); lq.apply(a.ml); neutralizeStrong();
             log(`倒入${lq.name} ${a.ml} mL。` + (a.liq === 'lime' ? '石灰水是鹼性，含 Ca²⁺ 與 OH⁻。' : a.liq === 'vinegar' ? '白醋是酸性，裡面的醋酸大多以分子存在，只有少數變成離子。' : a.liq === 'lemon' ? '檸檬汁含檸檬酸，是酸性。' : ''));
+          }
+        }
+        if (a.kind === 'drop1') {
+          if (!a.done && a.t > 0.35) {
+            a.done = true; S.water += 1; S.mix = Math.min(S.mix, 0.5);
+            rain(a.what === 'bicarb' ? 'rgba(226,240,250,.95)' : 'rgba(255,250,225,.95)', g.cx + g.bw * 0.12, g.by - 30, 1);
+            if (a.what === 'bicarb') S.diss.soda += 0.084; else { S.acid.vinegar += 0.00083; neutralizeStrong(); }
+            log(a.what === 'bicarb' ? '滴入 1 mL 小蘇打水（鹼性）。' : '滴入 1 mL 白醋（酸性）。');
           }
         }
         if (a.kind === 'dropper') {
@@ -486,6 +506,15 @@ const VirtualLab = (() => {
           ctx.restore();
           if (a.t > 0.42 && a.t < 1.02) { ctx.strokeStyle = lq.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(g.bx + g.bw * 0.72 - 6, g.by - 52); ctx.quadraticCurveTo(g.bx + g.bw * 0.72, g.by - 20, g.bx + g.bw * 0.72, g.lvl); ctx.stroke(); }
         }
+        if (a.kind === 'drop1') {
+          const alpha = Math.min(ease(0, 0.15, a.t), 1 - ease(0.7, 0.9, a.t));
+          ctx.save(); ctx.globalAlpha = alpha; ctx.translate(g.cx + g.bw * 0.12, g.by - 34);
+          ctx.fillStyle = 'rgba(226,232,240,.9)'; ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(-4, -40); ctx.lineTo(4, -40); ctx.lineTo(1.5, 0); ctx.lineTo(-1.5, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = a.what === 'bicarb' ? '#0ea5e9' : '#f59e0b'; ctx.beginPath(); ctx.ellipse(0, -50, 8, 11, 0, 0, 7); ctx.fill();
+          ctx.fillStyle = '#334155'; ctx.font = 'bold 11px "Noto Sans TC",sans-serif'; ctx.textAlign = 'left'; ctx.fillText(a.what === 'bicarb' ? '小蘇打水' : '白醋', 12, -46);
+          ctx.restore();
+        }
         if (a.kind === 'dropper') {
           const alpha = Math.min(ease(0, 0.2, a.t), 1 - ease(1.0, 1.3, a.t)), sq = Math.sin(clamp((a.t - 0.35) / 0.6, 0, 1) * Math.PI * 3) * 0.5 + 0.5;
           ctx.save(); ctx.globalAlpha = alpha; ctx.translate(g.cx, g.by - 34);
@@ -590,6 +619,14 @@ const VirtualLab = (() => {
       if (S.co2 > 1e-5) parts.push(`<div><b>產生二氧化碳</b> 約 ${(S.co2 * 24000).toFixed(0)} mL</div>`);
       if (S.cabbage) parts.push(`<div><b>高麗菜汁顏色</b><span class="dot" style="background:rgb(${cabbageRGB(ph)})"></span>${cabbageName(ph)}</div>`);
       $('#vl-contents').innerHTML = parts.join('') || '<div class="muted">只有清水</div>';
+      // 中和色條
+      const mk = $('#phmark'), now = $('#phnow');
+      if (S.cabbage) {
+        mk.style.display = 'block'; mk.style.left = `${clamp((ph - 1) / 12.5, 0, 1) * 100}%`; mk.style.background = `rgb(${cabbageRGB(ph)})`;
+        const nm = cabbageName(ph);
+        now.innerHTML = `目前：<b style="color:rgb(${cabbageRGB(ph)})">${nm}</b>（${nature(ph)}）` + (nm === '紫色' ? '　🎯 剛好接近中性！' : nm === '紅色' || nm === '粉紅色' ? '　→ 再加小蘇打水' : '　→ 加過頭了，補白醋');
+      } else { mk.style.display = 'none'; }
+      if (S.cabbage && (S.acid.vinegar + S.acid.lemon > 1e-6) && !done.has('purple')) log('小提示：用「③ 中和滴定」的<b>小蘇打水 1 mL</b> 一滴一滴加，邊按住攪拌邊看顏色，停在紫色就成功了。', 'hint-neutral');
       // 微觀圖例
       const present = [...new Set(micro.map(m => m.sp))];
       $('#vl-legend').innerHTML = opt.micro ? `<b>放大鏡裡有：</b><span><i class="lg" style="background:#38bdf8"></i>水分子</span>` + present.map(sp => `<span><i class="lg${SPECIES[sp].hex ? ' hex' : ''}" style="background:${SPECIES[sp].c}"></i>${SPECIES[sp].name}</span>`).join('') + (S.solid.salt > 0.5 ? '<span><i class="lg" style="background:linear-gradient(90deg,#8b5cf6 50%,#16a34a 50%)"></i>食鹽晶體（離子排列整齊）</span>' : '') : '';
