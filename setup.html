@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>教師設定｜神奇的水溶液</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧪</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700;900&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .setup { padding: 32px 0 64px; display: flex; flex-direction: column; gap: 22px; }
+    .card { background: #fff; border-radius: var(--radius); border-top: 5px solid var(--ai); box-shadow: var(--shadow); padding: 26px; display: flex; flex-direction: column; gap: 14px; }
+    .card.shu { border-top-color: var(--shu); }
+    .card h2 { font-size: 22px; letter-spacing: 2px; display: flex; align-items: center; gap: 10px; }
+    .num { width: 34px; height: 34px; border-radius: 50%; background: #f9e5e0; color: var(--shu); display: grid; place-items: center; font-size: 17px; flex: none; }
+    .field { display: flex; flex-direction: column; gap: 6px; font-weight: 700; }
+    .field small { font-weight: 400; color: var(--muted); }
+    .field input { font: inherit; font-weight: 400; font-size: 16px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: #fdfbf7; width: 100%; }
+    .field input:focus { outline: none; border-color: var(--ai); box-shadow: 0 0 0 3px var(--ai-l); }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .status { padding: 10px 14px; border-radius: 12px; font-size: 15px; margin: 0; }
+    .st-ok { background: #e6f0e4; color: #2f4d2d; } .st-no { background: #f9e5e0; color: #7a2617; } .st-ing { background: var(--ai-l); }
+    .linkbox { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; }
+    .linkbox input { flex: 1 1 320px; font: inherit; font-size: 14px; padding: 12px; border-radius: 12px; border: 1.5px solid var(--line); background: #f7f3ea; min-width: 0; }
+    .result { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: center; }
+    #qr { background: #fff; padding: 10px; border-radius: 12px; border: 1px solid var(--line); width: 180px; height: 180px; display: grid; place-items: center; }
+    #qr img, #qr canvas { width: 160px !important; height: 160px !important; }
+    ol.guide { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 8px; }
+    ol.guide code { background: #f3eee4; padding: 1px 6px; border-radius: 6px; }
+    pre.code { max-height: 240px; overflow: auto; background: #1f2a3a; color: #e6edf6; padding: 14px; border-radius: 12px; font-size: 12.5px; margin: 0; }
+    .hint { font-size: 14px; color: var(--muted); margin: 0; }
+    @media (max-width: 640px) { .result { grid-template-columns: 1fr; } #qr { margin: 0 auto; } }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-in">
+      <a class="logo" href="./"><span class="logo-mark" aria-hidden="true">水</span><span class="logo-t">教師設定</span></a>
+      <a class="btn btn-line" href="./">回網站首頁</a>
+    </div>
+  </header>
+
+  <main class="wrap narrow setup">
+    <div>
+      <h1 class="page-h">成績要存到哪一個 Google 試算表？</h1>
+      <p class="muted">設定好之後會產生一個「學生連結」。學生從這個連結進入網站，測驗成績就會寫進你指定的試算表。這頁的設定只存在你的瀏覽器，不會公開。</p>
+    </div>
+
+    <section class="card">
+      <h2><span class="num">1</span>貼上兩個網址</h2>
+      <label class="field">Apps Script 網頁應用程式網址
+        <small>以 <code>https://script.google.com/macros/s/…/exec</code> 結尾。還沒有？看下方第 3 步「第一次使用」。</small>
+        <input id="api" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/xxxx/exec" autocomplete="off">
+      </label>
+      <label class="field">要儲存成績的 Google 試算表網址
+        <small>直接從瀏覽器網址列複製。必須是你（部署 Apps Script 的帳號）有編輯權的試算表；5 個測驗分頁會自動建立。</small>
+        <input id="sheet" type="url" inputmode="url" placeholder="https://docs.google.com/spreadsheets/d/xxxx/edit" autocomplete="off">
+      </label>
+      <div class="row">
+        <button class="btn btn-sumi" id="test" type="button">測試連線</button>
+        <a class="btn btn-line" id="open" target="_blank" rel="noopener noreferrer" hidden>開啟試算表看成績 ↗</a>
+      </div>
+      <p class="status" id="status" hidden></p>
+    </section>
+
+    <section class="card shu">
+      <h2><span class="num">2</span>把學生連結發給學生</h2>
+      <div class="result">
+        <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+          <div class="linkbox">
+            <input id="link" readonly placeholder="先完成第 1 步">
+            <button class="btn btn-shu" id="copy" type="button" disabled>複製連結</button>
+          </div>
+          <p class="hint">可貼到 Google Classroom、LINE 群組，或投影 QR Code 讓學生用平板掃描。學生只要從這個連結進入一次，之後同一台裝置都會記得。</p>
+          <div class="row"><a class="btn btn-line" id="try" target="_blank" rel="noopener noreferrer" hidden>用學生連結開啟網站 ↗</a></div>
+        </div>
+        <div id="qr" aria-label="學生連結 QR Code"><span class="hint">QR Code</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">3</span>第一次使用：部署 Apps Script（只需一次）</h2>
+      <ol class="guide">
+        <li>開啟 <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">script.google.com 新專案 ↗</a>（用要存成績的 Google 帳號）。</li>
+        <li>刪除預設內容，按下方「複製程式碼」後貼上，按 💾 儲存。</li>
+        <li>右上角 <b>部署 → 新增部署作業</b> → 齒輪選 <b>網頁應用程式</b>；執行身分選 <b>我</b>、誰可以存取選 <b>所有人</b> → 部署 → 依指示授權。</li>
+        <li>複製「網頁應用程式網址」，貼到上方第 1 步。</li>
+      </ol>
+      <div class="row"><button class="btn btn-sumi" id="copycode" type="button">複製程式碼</button><span class="hint" id="codehint"></span></div>
+      <pre class="code" id="code">載入中…</pre>
+      <p class="hint">之後要換成別的試算表，只要回到這頁換試算表網址、重新產生學生連結即可，不必重新部署。</p>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">?</span>怎麼看成績？</h2>
+      <p style="margin:0">直接打開你在第 1 步填的 Google 試算表（或按「開啟試算表看成績」）。每份測驗一個分頁：<b>前測、3-1水溶液中的物質、3-2水溶液的酸鹼性、3-3水溶液的導電性、神奇的水溶液</b>；學生每交一次就新增一列，含登入時間、信箱、學號、各題作答時間與內容、自動診斷。</p>
+      <p class="hint">建議試算表的共用設定為「限制」，只有老師能看；學生不需要試算表權限。</p>
+    </section>
+  </main>
+
+  <div class="seigaiha foot-wave" aria-hidden="true"></div>
+  <footer class="site-footer"><div class="wrap"><p>神奇的水溶液｜教師設定</p></div></footer>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+  {
+    const $ = s => document.querySelector(s);
+    const api = $('#api'), sheet = $('#sheet'), status = $('#status');
+    const okApi = u => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u.trim());
+    const sheetId = u => (u.match(/\/spreadsheets\/d\/([\w-]{20,})/) || u.match(/^([\w-]{30,})$/) || [])[1] || '';
+    const store = { get(k) { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+    const saved = store.get('aq_teacher');
+    api.value = saved.api || ''; sheet.value = saved.sheet || '';
+    const base = new URL('./', location.href).href;
+
+    function show(cls, html) { status.hidden = false; status.className = 'status ' + cls; status.innerHTML = html; }
+    function build() {
+      const a = api.value.trim(), id = sheetId(sheet.value.trim());
+      store.set('aq_teacher', { api: a, sheet: sheet.value.trim() });
+      const open = $('#open');
+      if (id) { open.hidden = false; open.href = `https://docs.google.com/spreadsheets/d/${id}/edit`; } else open.hidden = true;
+      if (!okApi(a) || !id) { $('#link').value = ''; $('#copy').disabled = true; $('#try').hidden = true; $('#qr').innerHTML = '<span class="hint">QR Code</span>'; return null; }
+      const link = `${base}?api=${encodeURIComponent(a)}&sid=${id}`;
+      $('#link').value = link; $('#copy').disabled = false; $('#try').hidden = false; $('#try').href = link;
+      $('#qr').innerHTML = '';
+      try { new QRCode($('#qr'), { text: link, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M }); } catch { $('#qr').innerHTML = '<span class="hint">QR 無法產生</span>'; }
+      return { a, id, link };
+    }
+    [api, sheet].forEach(el => el.addEventListener('input', build));
+
+    $('#test').addEventListener('click', async () => {
+      const a = api.value.trim(), id = sheetId(sheet.value.trim());
+      if (!okApi(a)) return show('st-no', 'Apps Script 網址格式不對，應以 <b>/exec</b> 結尾（不是 /dev）。');
+      if (!id) return show('st-no', '看不出試算表 ID，請貼上完整的 Google 試算表網址。');
+      show('st-ing', '⏳ 連線中…（第一次可能需要 5–10 秒）');
+      try {
+        const r = await fetch(`${a}?action=ping&sid=${id}`, { redirect: 'follow' });
+        const j = await r.json();
+        if (j.ok) { show('st-ok', `✅ 連線成功！成績會寫入「<b>${(j.name || '').replace(/[<>&]/g, '')}</b>」，5 個測驗分頁已準備好。`); build(); }
+        else show('st-no', '❌ 連不到試算表：' + String(j.error || '').replace(/[<>&]/g, '') + '<br>請確認部署 Apps Script 的帳號對這個試算表有<b>編輯權</b>。');
+      } catch (e) {
+        show('st-no', '❌ 無法連線到 Apps Script。請確認部署時「誰可以存取」選了<b>所有人</b>，且網址是 <b>/exec</b> 結尾。');
+      }
+    });
+    $('#copy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText($('#link').value); $('#copy').textContent = '已複製 ✓'; }
+      catch { $('#link').select(); document.execCommand && document.execCommand('copy'); $('#copy').textContent = '已選取，請按 Ctrl+C'; }
+      setTimeout(() => $('#copy').textContent = '複製連結', 2000);
+    });
+    fetch('apps-script/Code.gs').then(r => r.text()).then(t => { $('#code').textContent = t; }).catch(() => { $('#code').textContent = '無法載入，請到 GitHub 的 apps-script/Code.gs 複製。'; });
+    $('#copycode').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText($('#code').textContent); $('#codehint').textContent = '已複製 ✓'; }
+      catch { $('#codehint').textContent = '請手動選取下方程式碼複製'; }
+    });
+    build();
+  }
+  </script>
+</body>
+</html>

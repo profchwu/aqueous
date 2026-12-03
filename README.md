@@ -17,7 +17,8 @@
 ```
 index.html          首頁與頁面骨架
 css/style.css       樣式（和風藍染配色、RWD）
-js/config.js        ← 老師要改的設定（成績回傳網址）
+setup.html          教師設定頁：指定試算表、產生學生連結與 QR Code
+js/config.js        預設設定（可不改）
 js/questions.js     題庫（可自行增修）
 js/labs.js          測驗內的互動實驗
 js/vlab.js          虛擬水溶液實驗室
@@ -25,15 +26,18 @@ js/app.js           路由、登入、出題、計分、上傳
 apps-script/Code.gs Google Apps Script（成績寫入試算表）
 ```
 
-## 設定成績回傳 Google 試算表
+## 設定成績回傳 Google 試算表（教師設定頁）
 
-1. 以**擁有者帳號**開啟「水溶液測驗回覆表」→ **擴充功能 → Apps Script**
-2. 貼上 `apps-script/Code.gs` 全部內容並儲存
-3. **部署 → 新增部署作業 → 網頁應用程式**：執行身分「我」、存取權「所有人」→ 部署並授權
-4. 複製網址（`https://script.google.com/macros/s/…/exec`），貼到 `js/config.js` 的 `SHEET_WEB_APP_URL`
-5. 推送到 GitHub 後即生效
+打開 **`setup.html`**（網站頁尾「教師設定」），照頁面三個步驟操作：
 
-> 試算表建議設為「限制」，只分享給授課老師；學生不需要試算表權限，成績由 Apps Script 代寫。
+1. 第一次使用：到 script.google.com 建新專案，貼上 `apps-script/Code.gs`，部署成「網頁應用程式」（執行身分：我；存取：所有人），取得 `/exec` 網址。
+2. 在教師設定頁貼上 `/exec` 網址與**要儲存的 Google 試算表網址** → 按「測試連線」（會自動建立 5 個測驗分頁）。
+3. 複製「學生連結」或投影 QR Code 給學生。學生從此連結進入後，成績就寫進該試算表。
+
+換別的試算表：在教師設定頁換網址、重新產生學生連結即可，不必重新部署。
+也可把網址與試算表 ID 直接寫進 `js/config.js`（`SHEET_WEB_APP_URL`、`SHEET_ID`），網站首頁網址就會預設使用。
+
+> 試算表建議設為「限制」，只有老師能看；學生不需要試算表權限，成績由 Apps Script 代寫。
 
 ## 發布到 GitHub Pages
 

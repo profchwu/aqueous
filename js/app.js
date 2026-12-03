@@ -9,6 +9,15 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式等 */ } }
   };
+  /* 成績回傳設定：學生連結 ?api=…&sid=… 會記在此裝置；否則用 config.js 預設值 */
+  const CFG = (() => {
+    const okApi = u => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u || '');
+    const q = new URLSearchParams(location.search);
+    let c = store.get('aq_cfg', {});
+    if (okApi(q.get('api'))) { c = { api: q.get('api'), sid: (q.get('sid') || '').replace(/[^\w-]/g, '') }; store.set('aq_cfg', c); }
+    if (!okApi(c.api)) c = {};
+    return { api: c.api || SITE_CONFIG.SHEET_WEB_APP_URL || '', sid: c.sid || SITE_CONFIG.SHEET_ID || '' };
+  })();
   const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const pad = n => String(n).padStart(2, '0');
   const fmtTime = d => `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -82,7 +91,7 @@
             <p class="form-err" role="alert"></p>
             <button class="btn btn-fill btn-block" type="submit">進入測驗 →</button>
           </form>
-          ${SITE_CONFIG.SHEET_WEB_APP_URL ? '' : '<p class="notice">ℹ️ 老師尚未設定成績回傳網址，本次成績只會保存在這台裝置上。</p>'}
+          ${CFG.api ? '' : '<p class="notice">ℹ️ 老師尚未設定成績回傳網址，本次成績只會保存在這台裝置上。</p>'}
         </div>
       </div>`;
     $('#login').addEventListener('submit', (e) => {
@@ -193,7 +202,7 @@
       '（網站版未啟用 AI 聊天室）',
       ...contents, diagnosis
     ];
-    const payload = { sheet: quiz.sheet, row };
+    const payload = { sid: CFG.sid, sheet: quiz.sheet, row };
     const rec = { id: Date.now(), quiz: quiz.id, title: quiz.title, date: fmtTime(new Date()), score, total, n: qs.length, time: totalTime, nick: user.nick, sent: false };
     const hist = store.get('aq_history', []); hist.unshift(rec); store.set('aq_history', hist.slice(0, 100));
 
@@ -232,13 +241,13 @@
 
   async function send(payload) {
     // Apps Script 不支援 CORS 預檢，使用 text/plain + no-cors；送出即視為成功
-    await fetch(SITE_CONFIG.SHEET_WEB_APP_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+    await fetch(CFG.api, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
   }
   function markSent(id) { const h = store.get('aq_history', []); const r = h.find(x => x.id === id); if (r) { r.sent = true; store.set('aq_history', h); } }
 
   async function upload(payload, id) {
     const box = $('#upload');
-    if (!SITE_CONFIG.SHEET_WEB_APP_URL) { if (box) box.innerHTML = '<p class="notice">ℹ️ 尚未設定成績回傳網址，成績已保存在本機「我的紀錄」。</p>'; return; }
+    if (!CFG.api) { if (box) box.innerHTML = '<p class="notice">ℹ️ 尚未設定成績回傳網址，成績已保存在本機「我的紀錄」。</p>'; return; }
     if (box) box.innerHTML = '<p class="up up-ing">⏳ 正在將成績送給老師…</p>';
     try {
       await send(payload); markSent(id);
@@ -255,7 +264,7 @@
     store.set('aq_pending', left);
     return left.length;
   }
-  window.addEventListener('online', () => { if (SITE_CONFIG.SHEET_WEB_APP_URL && store.get('aq_pending', []).length) flushPending(); });
+  window.addEventListener('online', () => { if (CFG.api && store.get('aq_pending', []).length) flushPending(); });
 
   /* ---------------- 我的紀錄 ---------------- */
   function renderRecords() {
@@ -269,7 +278,7 @@
         ${h.length ? `<div class="rec-list">${h.map(r => `
           <div class="rec">
             <div><b>${esc(r.title)}</b><span class="muted">${r.date}｜${esc(r.nick)}</span></div>
-            <div class="rec-r"><span class="rec-score">${r.score}<small>分</small></span><span class="tag ${r.sent ? 'tag-ok' : ''}">${r.sent ? '已上傳' : SITE_CONFIG.SHEET_WEB_APP_URL ? '未上傳' : '僅本機'}</span></div>
+            <div class="rec-r"><span class="rec-score">${r.score}<small>分</small></span><span class="tag ${r.sent ? 'tag-ok' : ''}">${r.sent ? '已上傳' : CFG.api ? '未上傳' : '僅本機'}</span></div>
           </div>`).join('')}</div>
           <button type="button" class="btn btn-line" id="clear">清除本機紀錄</button>`
         : '<div class="empty">還沒有紀錄，<a href="#quiz/pre">先去做前測吧！</a></div>'}
