@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>神奇的水溶液｜數位互動學習網</title>
+  <meta name="description" content="翰林國小自然五上單元三〈神奇的水溶液〉：課前前測、互動式教材、四大互動測驗（含模擬實驗）與延伸科學資源。">
+  <meta name="theme-color" content="#1f3f66">
+  <meta property="og:title" content="神奇的水溶液｜數位互動學習網">
+  <meta property="og:description" content="從生活廚房出發，透過前測、互動實驗與測驗，一步步解開水溶液的秘密！">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧪</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700;900&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要內容</a>
+
+  <header class="site-header">
+    <div class="wrap header-in">
+      <a class="logo" href="#" aria-label="神奇的水溶液 首頁">
+        <span class="logo-mark" aria-hidden="true">水</span>
+        <span class="logo-t">神奇的水溶液</span>
+      </a>
+      <button class="menu-btn" id="menu-btn" aria-label="開啟選單" aria-expanded="false" aria-controls="nav"><span></span><span></span><span></span></button>
+      <nav class="nav" id="nav" aria-label="主選單">
+        <a href="#">首頁</a>
+        <a href="#pretest">前測</a>
+        <a href="#learn">教材</a>
+        <a href="#quizzes">單元測驗</a>
+        <a href="#vlab">實驗室</a>
+        <a href="#records" class="nav-pill">我的紀錄</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= 首頁 ================= -->
+    <div id="view-home">
+      <section class="wrap hero">
+        <div class="hero-title">
+          <h1>神奇的水溶液</h1>
+          <p class="hero-sub">翰林國小自然　五上　單元三</p>
+        </div>
+        <div class="hero-body">
+          <div class="seigaiha hero-wave" aria-hidden="true"></div>
+          <p class="lead">從生活廚房出發，透過前測診斷、互動數位教材、四大主題測驗與探究資源，一步步解開水溶液的秘密。</p>
+          <div class="hero-cta">
+            <a class="btn btn-shu" href="#quiz/pre">從前測開始</a>
+            <a class="btn btn-line" href="#vlab">進入實驗室</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap" aria-label="學習路徑">
+        <ol class="steps">
+          <li><span class="kanji">壹</span><b>課前前測</b><small>診斷生活經驗</small></li>
+          <li><span class="kanji">貳</span><b>互動教材</b><small>觀察溶解與變化</small></li>
+          <li><span class="kanji">參</span><b>單元闖關</b><small>3-1・3-2・3-3</small></li>
+          <li><span class="kanji">肆</span><b>總複習</b><small>綜合應用挑戰</small></li>
+        </ol>
+      </section>
+
+      <section class="wrap sec" id="quizzes">
+        <div class="sec-head"><h2>四大互動測驗</h2><span>單元闖關</span></div>
+        <p class="sec-sub">每次題目與選項都會隨機出現，可以重複挑戰；完成後成績會自動送給老師。</p>
+        <div class="quiz-grid" id="quiz-grid"></div>
+      </section>
+
+      <section class="wrap sec duo" id="pretest">
+        <div class="panel">
+          <span class="eyebrow shu">課前前測</span>
+          <h2>廚房裡的科學 Quiz</h2>
+          <p>在開始正式課程前，先測試你對廚房裡常見調味料與水溶液的生活經驗。10 題，含 3 個互動實驗。</p>
+          <div class="qc-meta"><span id="pre-best"></span></div>
+          <a class="btn btn-sumi" href="#quiz/pre">開始前測</a>
+        </div>
+        <div class="panel panel-ai" id="learn">
+          <span class="eyebrow">核心學習</span>
+          <h2>互動式線上教材</h2>
+          <p>搭配課堂進度操作互動頁面，深入觀察水溶液的溶解現象、酸鹼變化與導電特性。</p>
+          <a class="btn btn-paper" data-material target="_blank" rel="noopener noreferrer">開啟教材 ↗</a>
+        </div>
+      </section>
+
+      <section class="wrap sec">
+        <a class="lab-banner" href="#vlab">
+          <div>
+            <span class="eyebrow">虛擬水溶液實驗室</span>
+            <h2>親手調配你的水溶液</h2>
+            <p>加入食鹽、砂糖、小蘇打，攪拌、加熱、蒸發再結晶；滴入高麗菜汁看顏色擴散，放入電極測導電。七項任務等你完成。</p>
+            <span class="btn btn-paper">進入實驗室 →</span>
+          </div>
+          <div class="lab-banner-art" aria-hidden="true">
+            <svg viewBox="0 0 240 200"><path d="M60 20v130a30 30 0 0 0 30 30h60a30 30 0 0 0 30-30V20" fill="none" stroke="#e9eef5" stroke-width="5" stroke-linecap="round"/><path d="M63 95h114v55a27 27 0 0 1-27 27H90a27 27 0 0 1-27-27z" fill="#7c3aed"/><circle cx="100" cy="140" r="5" fill="#fff" opacity=".7" class="b1"/><circle cx="130" cy="155" r="3.5" fill="#fff" opacity=".7" class="b2"/><circle cx="150" cy="125" r="4" fill="#fff" opacity=".7" class="b3"/></svg>
+          </div>
+        </a>
+      </section>
+
+      <section class="wrap sec" id="resources">
+        <div class="sec-head"><h2>科學資源庫</h2><span>延伸探索</span></div>
+        <div class="res-grid">
+          <a class="res" href="https://cirn.k12ea.gov.tw/" target="_blank" rel="noopener noreferrer"><b>CIRN 課程與教學資源網</b><span>十二年國教課綱與自然領域素養導向教學資源</span></a>
+          <a class="res" href="https://lis.org.tw/" target="_blank" rel="noopener noreferrer"><b>LIS 情境科學教材官網</b><span>結合科學史與實驗情境的教材與學習單</span></a>
+          <a class="res" href="https://www.youtube.com/@LISscience/videos" target="_blank" rel="noopener noreferrer"><b>LIS 科學教材 YouTube</b><span>科學史動畫與探究實驗影片</span></a>
+          <a class="res" href="https://www.youtube.com/@LISForScienceTeacher/videos" target="_blank" rel="noopener noreferrer"><b>LIS 給自然老師的頻道</b><span>自然科教師的備課解析與教學示範</span></a>
+          <a class="res" href="https://cosci.tw/home/" target="_blank" rel="noopener noreferrer"><b>CoSci 開放式科學探究</b><span>互動式科學模擬與探究實驗平台</span></a>
+          <a class="res" href="https://phet.colorado.edu/zh_TW/" target="_blank" rel="noopener noreferrer"><b>PhET 互動式科學模擬</b><span>「溶液濃度」、「酸鹼溶液」等虛擬實驗</span></a>
+          <a class="res" href="https://wise.berkeley.edu/zh-Hant/" target="_blank" rel="noopener noreferrer"><b>WISE 科學探究學習環境</b><span>柏克萊大學開發的線上科學探究課程</span></a>
+          <a class="res" href="https://www.habook.com/zh-tw/cloud.php?act=view&amp;id=18" target="_blank" rel="noopener noreferrer"><b>HiTeach 智慧教學系統</b><span>即時反饋、差異化推題與課堂互動診斷</span></a>
+        </div>
+      </section>
+    </div>
+
+    <!-- ================= 動態頁（測驗／紀錄／關於） ================= -->
+    <div id="view-app" hidden></div>
+  </main>
+
+  <div class="seigaiha foot-wave" aria-hidden="true"></div>
+  <footer class="site-footer">
+    <div class="wrap">
+      <p id="credit"></p>
+      <p class="foot-links"><a href="#about">關於本站與個資說明</a>・<a href="#records">我的紀錄</a>・© <span id="year"></span></p>
+    </div>
+  </footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/questions.js"></script>
+  <script src="js/labs.js"></script>
+  <script src="js/vlab.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

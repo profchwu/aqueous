@@ -1,0 +1,306 @@
+/* =========================================================
+ * 神奇的水溶液：主程式（路由、登入、測驗流程、成績上傳）
+ * ========================================================= */
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式等 */ } }
+  };
+  const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const pad = n => String(n).padStart(2, '0');
+  const fmtTime = d => `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const pct = (a, b) => b ? `${Math.round(a / b * 100)}%` : '—';
+
+  /* ---------------- 頁面骨架 ---------------- */
+  const viewHome = $('#view-home'), viewApp = $('#view-app');
+  $('#credit').textContent = SITE_CONFIG.CREDIT;
+  $$('[data-material]').forEach(a => a.href = SITE_CONFIG.MATERIAL_URL);
+  $('#year').textContent = new Date().getFullYear();
+
+  // 首頁測驗卡片
+  const quizCard = (q) => `
+    <article class="quiz-card c-${q.color}">
+      <span class="stamp" aria-hidden="true">${q.stamp}</span>
+      <span class="eyebrow">${q.tag}</span>
+      <h3>${q.title.replace(/^活動 3-\d /, '').replace(/（單元總複習）/, '')}</h3>
+      <p>${q.desc}</p>
+      <div class="qc-meta"><span>${q.count} 題</span><span>含互動實驗</span>${bestBadge(q.id)}</div>
+      <a class="btn btn-fill" href="#quiz/${q.id}">開始測驗</a>
+    </article>`;
+  function bestBadge(id) {
+    const h = store.get('aq_history', []).filter(r => r.quiz === id);
+    if (!h.length) return '';
+    return `<span class="best">最佳 ${Math.max(...h.map(r => r.score))} 分</span>`;
+  }
+  function renderHomeCards() {
+    $('#quiz-grid').innerHTML = ['3-1', '3-2', '3-3', 'review'].map(id => quizCard(QUIZZES[id])).join('');
+    const pre = $('#pre-best'); pre.innerHTML = bestBadge('pre');
+  }
+
+  /* ---------------- 路由 ---------------- */
+  function route() {
+    const h = location.hash.replace(/^#\/?/, '');
+    closeMenu();
+    $$('.nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + h || (h === '' && a.getAttribute('href') === '#')));
+    if (h.startsWith('quiz/') && QUIZZES[h.slice(5)]) return showApp(() => startQuiz(QUIZZES[h.slice(5)]));
+    if (h === 'records') return showApp(renderRecords);
+    if (h === 'about') return showApp(renderAbout);
+    if (h === 'vlab') return showApp(() => { const d = document.createElement('div'); d.className = 'wrap'; viewApp.appendChild(d); VirtualLab.mount(d); });
+    if (quizState && !quizState.done) quizState = null;
+    viewApp.hidden = true; viewHome.hidden = false; renderHomeCards();
+    const target = h && document.getElementById(h);
+    if (target) target.scrollIntoView({ behavior: 'smooth' }); else if (!h) window.scrollTo(0, 0);
+  }
+  function showApp(fn) { viewHome.hidden = true; viewApp.hidden = false; viewApp.innerHTML = ''; window.scrollTo(0, 0); fn(); }
+  window.addEventListener('hashchange', route);
+
+  // 手機選單
+  const menuBtn = $('#menu-btn'), nav = $('#nav');
+  function closeMenu() { nav.classList.remove('open'); menuBtn.setAttribute('aria-expanded', 'false'); }
+  menuBtn.addEventListener('click', () => { const o = nav.classList.toggle('open'); menuBtn.setAttribute('aria-expanded', String(o)); });
+
+  /* ---------------- 測驗：登入 ---------------- */
+  let quizState = null;
+
+  function startQuiz(quiz) {
+    const p = store.get('aq_profile', { email: '', sid: '', nick: '' });
+    viewApp.innerHTML = `
+      <div class="wrap narrow c-${quiz.color}">
+        <a class="back" href="#">← 回首頁</a>
+        <div class="login-card">
+          <div class="stamp big" aria-hidden="true">${quiz.stamp}</div>
+          <span class="eyebrow">${quiz.tag}</span>
+          <h1>${quiz.title}</h1>
+          <p class="muted">共 ${quiz.count} 題（${quiz.labCount} 題互動實驗 + ${quiz.count - quiz.labCount} 題隨機選擇題）。請先登入，完成後成績會自動送出給老師。</p>
+          <form id="login" novalidate>
+            <label>電子信箱 <i>*</i><input type="email" name="email" required autocomplete="email" placeholder="example@school.edu.tw" value="${esc(p.email)}"></label>
+            <label>學號 <i>*</i><input type="text" name="sid" required inputmode="numeric" placeholder="例如：110001" value="${esc(p.sid)}"></label>
+            <label>匿名／暱稱 <i>*</i><input type="text" name="nick" required maxlength="20" placeholder="請輸入測驗用的暱稱" value="${esc(p.nick)}"></label>
+            <p class="form-err" role="alert"></p>
+            <button class="btn btn-fill btn-block" type="submit">進入測驗 →</button>
+          </form>
+          ${SITE_CONFIG.SHEET_WEB_APP_URL ? '' : '<p class="notice">ℹ️ 老師尚未設定成績回傳網址，本次成績只會保存在這台裝置上。</p>'}
+        </div>
+      </div>`;
+    $('#login').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target, email = f.email.value.trim(), sid = f.sid.value.trim(), nick = f.nick.value.trim();
+      const err = $('.form-err', f);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = '請輸入正確的電子信箱。'; f.email.focus(); return; }
+      if (!sid) { err.textContent = '請輸入學號。'; f.sid.focus(); return; }
+      if (!nick) { err.textContent = '請輸入暱稱。'; f.nick.focus(); return; }
+      store.set('aq_profile', { email, sid, nick });
+      beginQuiz(quiz, { email, sid, nick });
+    });
+  }
+
+  /* ---------------- 測驗：出題 ---------------- */
+  function buildQuestions(quiz) {
+    const labs = shuffle(quiz.bank.filter(q => q.type === 'lab'));
+    // 總複習：每種實驗盡量不重複
+    const picked = [], seen = new Set();
+    for (const q of labs) { if (picked.length >= quiz.labCount) break; if (!seen.has(q.lab) || quiz.id !== 'review') { picked.push(q); seen.add(q.lab); } }
+    for (const q of labs) { if (picked.length >= quiz.labCount) break; if (!picked.includes(q)) picked.push(q); }
+    const mcs = shuffle(quiz.bank.filter(q => q.type === 'mc')).slice(0, quiz.count - picked.length);
+    return [...picked, ...mcs].map(q => {
+      const order = shuffle(q.options.map((_, i) => i));
+      return { ...q, opts: order.map(i => q.options[i]), correct: order.indexOf(q.answer) };
+    });
+  }
+
+  function beginQuiz(quiz, user) {
+    quizState = { quiz, user, qs: buildQuestions(quiz), i: 0, answers: [], times: [], interactions: 0, loginTime: new Date(), done: false };
+    renderQuestion();
+  }
+
+  function renderQuestion() {
+    const st = quizState, q = st.qs[st.i], n = st.qs.length, quiz = st.quiz;
+    st.t0 = Date.now();
+    viewApp.innerHTML = `
+      <div class="wrap quiz-wrap c-${quiz.color}">
+        <div class="quiz-top">
+          <button type="button" class="back as-btn" id="quit">✕ 離開</button>
+          <div class="quiz-title c-${quiz.color}"><span class="eyebrow">${quiz.tag}</span><span>${esc(st.user.nick)}</span></div>
+          <div class="q-count">${st.i + 1} / ${n}</div>
+        </div>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${st.i}"><span style="width:${st.i / n * 100}%"></span></div>
+        <div class="q-layout ${q.type === 'lab' ? 'has-lab' : ''}">
+          ${q.type === 'lab' ? '<div class="lab-col" id="lab"></div>' : ''}
+          <div class="q-col">
+            <div class="q-card">
+              <div class="q-type">${q.type === 'lab' ? '🔬 互動實驗題｜先動手操作，再作答' : '📝 選擇題'}</div>
+              <h2 class="q-text">${esc(q.q.replace('【互動實驗】', ''))}</h2>
+              <div class="options" role="radiogroup">
+                ${q.opts.map((o, k) => `<button type="button" class="opt" role="radio" aria-checked="false" data-k="${k}"><span class="opt-key">${'ABCD'[k]}</span><span>${esc(o)}</span></button>`).join('')}
+              </div>
+              <div class="feedback" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    if (q.type === 'lab') Labs[q.lab]($('#lab'), () => { st.interactions++; });
+    $('#quit').addEventListener('click', () => { if (confirm('確定要離開嗎？這次作答不會被記錄。')) { quizState = null; location.hash = ''; } });
+    $$('.opt').forEach(b => b.addEventListener('click', () => answer(Number(b.dataset.k))));
+  }
+
+  function answer(k) {
+    const st = quizState, q = st.qs[st.i];
+    if (st.answers[st.i] !== undefined) return;
+    st.answers[st.i] = k;
+    st.times[st.i] = Math.max(1, Math.round((Date.now() - st.t0) / 1000));
+    const ok = k === q.correct;
+    $$('.opt').forEach((b, idx) => {
+      b.disabled = true;
+      b.setAttribute('aria-checked', String(idx === k));
+      if (idx === q.correct) b.classList.add('right');
+      else if (idx === k) b.classList.add('wrong');
+    });
+    const last = st.i === st.qs.length - 1;
+    $('.feedback').innerHTML = `
+      <div class="fb ${ok ? 'fb-ok' : 'fb-no'}">
+        <b>${ok ? '🎉 答對了！' : '💡 再想想～正確答案是 ' + 'ABCD'[q.correct]}</b>
+        <p>${esc(q.explain)}</p>
+      </div>
+      <button type="button" class="btn btn-fill btn-block" id="next">${last ? '查看成績 →' : '下一題 →'}</button>`;
+    $('#next').addEventListener('click', () => { if (last) finish(); else { st.i++; renderQuestion(); } });
+    $('#next').focus({ preventScroll: true });
+    $('.feedback').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ---------------- 結算與上傳 ---------------- */
+  function finish() {
+    const st = quizState; st.done = true;
+    const { qs, answers, times, quiz, user } = st;
+    const isLab = q => q.type === 'lab';
+    const correct = qs.map((q, i) => answers[i] === q.correct);
+    const labN = qs.filter(isLab).length, labOK = qs.filter((q, i) => isLab(q) && correct[i]).length;
+    const mcN = qs.length - labN, mcOK = correct.filter(Boolean).length - labOK;
+    const total = correct.filter(Boolean).length, totalTime = times.reduce((a, b) => a + b, 0);
+    const score = Math.round(total / qs.length * 100);
+    const contents = qs.map((q, i) => `${q.q.replace('【互動實驗】', '[實驗] ')}｜作答：${q.opts[answers[i]]}｜正解：${q.opts[q.correct]}｜${correct[i] ? '✔' : '✘'}`);
+    const wrong = qs.filter((q, i) => !correct[i]);
+    const diagnosis = wrong.length
+      ? `[系統自動診斷] 總答對率 ${pct(total, qs.length)}。需要加強的觀念：\n` + wrong.map((q, i) => `${i + 1}. ${q.explain}`).join('\n')
+      : `[系統自動診斷] 全部答對（${qs.length}/${qs.length}），本單元觀念掌握良好！`;
+
+    const row = [
+      fmtTime(st.loginTime), user.email, user.sid, user.nick,
+      pct(labOK, labN), pct(mcOK, mcN), pct(total, qs.length), String(st.interactions),
+      ...times.map(t => `${t}秒`), `${totalTime}秒`,
+      '（網站版未啟用 AI 聊天室）',
+      ...contents, diagnosis
+    ];
+    const payload = { sheet: quiz.sheet, row };
+    const rec = { id: Date.now(), quiz: quiz.id, title: quiz.title, date: fmtTime(new Date()), score, total, n: qs.length, time: totalTime, nick: user.nick, sent: false };
+    const hist = store.get('aq_history', []); hist.unshift(rec); store.set('aq_history', hist.slice(0, 100));
+
+    const ring = `conic-gradient(var(--accent) ${score * 3.6}deg, #e6dfd2 0)`;
+    viewApp.innerHTML = `
+      <div class="wrap narrow c-${quiz.color}">
+        <div class="result-card">
+          <div class="ring" style="background:${ring}"><div><b>${score}</b><span>分</span></div></div>
+          <h1>${score === 100 ? '太厲害了，全部答對！🏆' : score >= 80 ? '表現很棒！🎉' : score >= 60 ? '不錯喔，再接再厲！💪' : '多練習幾次，一定會進步！🌱'}</h1>
+          <p class="muted">${esc(quiz.title)}｜${esc(user.nick)}</p>
+          <div class="stats">
+            <div><span>總答對</span><b>${total}/${qs.length}</b></div>
+            <div><span>實驗題</span><b>${pct(labOK, labN)}</b></div>
+            <div><span>選擇題</span><b>${pct(mcOK, mcN)}</b></div>
+            <div><span>作答時間</span><b>${Math.floor(totalTime / 60)}分${totalTime % 60}秒</b></div>
+          </div>
+          <div class="upload" id="upload" aria-live="polite"></div>
+          <div class="result-actions">
+            <a class="btn btn-fill" href="#quiz/${quiz.id}" id="again">再挑戰一次</a>
+            <a class="btn btn-line" href="#">回首頁</a>
+          </div>
+        </div>
+        <h2 class="sec-h">📖 作答回顧</h2>
+        <ol class="review-list">
+          ${qs.map((q, i) => `
+            <li class="${correct[i] ? 'ok' : 'no'}">
+              <div class="rv-q">${correct[i] ? '✅' : '❌'} ${esc(q.q.replace('【互動實驗】', '🔬 '))}</div>
+              <div class="rv-a">你的答案：${esc(q.opts[answers[i]])}${correct[i] ? '' : `<br>正確答案：<b>${esc(q.opts[q.correct])}</b>`}</div>
+              <div class="rv-e">${esc(q.explain)}</div>
+            </li>`).join('')}
+        </ol>
+      </div>`;
+    $('#again').addEventListener('click', (e) => { if (location.hash === `#quiz/${quiz.id}`) { e.preventDefault(); route(); } });
+    upload(payload, rec.id);
+  }
+
+  async function send(payload) {
+    // Apps Script 不支援 CORS 預檢，使用 text/plain + no-cors；送出即視為成功
+    await fetch(SITE_CONFIG.SHEET_WEB_APP_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+  }
+  function markSent(id) { const h = store.get('aq_history', []); const r = h.find(x => x.id === id); if (r) { r.sent = true; store.set('aq_history', h); } }
+
+  async function upload(payload, id) {
+    const box = $('#upload');
+    if (!SITE_CONFIG.SHEET_WEB_APP_URL) { if (box) box.innerHTML = '<p class="notice">ℹ️ 尚未設定成績回傳網址，成績已保存在本機「我的紀錄」。</p>'; return; }
+    if (box) box.innerHTML = '<p class="up up-ing">⏳ 正在將成績送給老師…</p>';
+    try {
+      await send(payload); markSent(id);
+      if (box) box.innerHTML = '<p class="up up-ok">✅ 成績已送出給老師！</p>';
+    } catch {
+      const q = store.get('aq_pending', []); q.push({ id, payload }); store.set('aq_pending', q);
+      if (box) box.innerHTML = '<p class="up up-no">⚠️ 網路不穩，成績暫存在這台裝置。恢復連線後到「我的紀錄」按「重新上傳」。</p>';
+    }
+  }
+  async function flushPending(btn) {
+    const q = store.get('aq_pending', []), left = [];
+    if (btn) { btn.disabled = true; btn.textContent = '上傳中…'; }
+    for (const it of q) { try { await send(it.payload); markSent(it.id); } catch { left.push(it); } }
+    store.set('aq_pending', left);
+    return left.length;
+  }
+  window.addEventListener('online', () => { if (SITE_CONFIG.SHEET_WEB_APP_URL && store.get('aq_pending', []).length) flushPending(); });
+
+  /* ---------------- 我的紀錄 ---------------- */
+  function renderRecords() {
+    const h = store.get('aq_history', []), pend = store.get('aq_pending', []);
+    viewApp.innerHTML = `
+      <div class="wrap narrow">
+        <a class="back" href="#">← 回首頁</a>
+        <h1 class="page-h">📊 我的測驗紀錄</h1>
+        <p class="muted">紀錄只保存在這台裝置的瀏覽器中；正式成績以老師的 Google 試算表為準。</p>
+        ${pend.length ? `<div class="pending">有 <b>${pend.length}</b> 筆成績尚未上傳。<button type="button" class="btn btn-shu" id="flush">重新上傳</button></div>` : ''}
+        ${h.length ? `<div class="rec-list">${h.map(r => `
+          <div class="rec">
+            <div><b>${esc(r.title)}</b><span class="muted">${r.date}｜${esc(r.nick)}</span></div>
+            <div class="rec-r"><span class="rec-score">${r.score}<small>分</small></span><span class="tag ${r.sent ? 'tag-ok' : ''}">${r.sent ? '已上傳' : SITE_CONFIG.SHEET_WEB_APP_URL ? '未上傳' : '僅本機'}</span></div>
+          </div>`).join('')}</div>
+          <button type="button" class="btn btn-line" id="clear">清除本機紀錄</button>`
+        : '<div class="empty">還沒有紀錄，<a href="#quiz/pre">先去做前測吧！</a></div>'}
+      </div>`;
+    const f = $('#flush'); if (f) f.addEventListener('click', async () => { const left = await flushPending(f); alert(left ? `還有 ${left} 筆上傳失敗，請稍後再試。` : '全部上傳完成！'); renderRecords(); });
+    const c = $('#clear'); if (c) c.addEventListener('click', () => { if (confirm('確定清除這台裝置上的所有紀錄？（不影響老師的試算表）')) { store.set('aq_history', []); renderRecords(); } });
+  }
+
+  /* ---------------- 關於本站 ---------------- */
+  function renderAbout() {
+    viewApp.innerHTML = `
+      <div class="wrap narrow prose">
+        <a class="back" href="#">← 回首頁</a>
+        <h1 class="page-h">ℹ️ 關於本站</h1>
+        <h2>網站內容</h2>
+        <ul>
+          <li>對應翰林版國小自然五年級上學期 單元三〈神奇的水溶液〉。</li>
+          <li>本站測驗題目與互動實驗模擬為本站自行編寫，並非轉載教科書內容。</li>
+          <li>互動實驗中的數值依常見溶解度與指示劑變色資料簡化，僅作為教學示意；實際實驗結果可能因器材與濃度不同而略有差異。</li>
+        </ul>
+        <h2>成績與個人資料</h2>
+        <ul>
+          <li>登入時填寫的電子信箱、學號與暱稱，只會隨測驗成績送到授課老師的 Google 試算表，用於教學評量。</li>
+          <li>「我的紀錄」只存在學生自己的瀏覽器，可隨時清除。</li>
+        </ul>
+        <h2>外部資源</h2>
+        <p>「延伸探索」區的網站僅提供連結，內容著作權屬各原網站所有。</p>
+        <h2>製作</h2>
+        <p>${esc(SITE_CONFIG.CREDIT)}</p>
+      </div>`;
+  }
+
+  route();
+})();
