@@ -11,6 +11,11 @@
  *  4. 打開網站的「教師設定」頁（setup.html），貼上這個網址與想儲存的試算表網址，
  *     按「測試連線」→「產生學生連結」。
  *
+ * （選用）AI 科學老師：左側齒輪「專案設定」→ 最下方「指令碼屬性」→ 新增
+ *     屬性 GEMINI_API_KEY，值貼上 Gemini API Key（https://aistudio.google.com/apikey）
+ *   可另設 GEMINI_MODEL 指定模型；不設定會自動選用最新的 Flash 模型。
+ *   金鑰只存在 Apps Script，學生與網站原始碼都看不到。
+ *
  * 之後換別的試算表，只要在教師設定頁換網址，不必重新部署。
  * 試算表必須是「你（部署者）有編輯權」的檔案；缺少的分頁會自動建立並加上標題列。
  * 修改本程式後：部署 → 管理部署作業 → 編輯 → 版本選「新版本」，網址不變。
@@ -54,22 +59,94 @@ function ensureSheet_(ss, name) {
 /** 測試連線：GET ?action=ping&sid=試算表ID，回傳試算表名稱，並建立缺少的分頁 */
 function doGet(e) {
   const p = (e && e.parameter) || {};
+  if (p.action === 'aiping') return out_({ ok: true, ai: !!geminiKey_() });
   if (p.action !== 'ping') return out_({ ok: true, service: '神奇的水溶液 成績回傳' });
   try {
     const ss = openBook_(p.sid);
     Object.keys(ALLOWED).forEach(function (n) { ensureSheet_(ss, n); });
-    return out_({ ok: true, name: ss.getName(), url: ss.getUrl(), tabs: Object.keys(ALLOWED) });
+    return out_({ ok: true, name: ss.getName(), url: ss.getUrl(), tabs: Object.keys(ALLOWED), ai: !!geminiKey_() });
   } catch (err) {
     return out_({ ok: false, error: String(err) });
   }
 }
 
-/** 寫入成績：POST JSON { sid, sheet, row } */
+/* ================= AI 科學老師（Gemini 代理） ================= */
+const AI_SYS = [
+  '你是「AI 科學老師」，陪伴台灣國小五年級學生學習翰林版自然五上〈神奇的水溶液〉（溶解、酸鹼性、導電性）。',
+  '規則：',
+  '1. 一律使用繁體中文（台灣用語），語氣親切、鼓勵，像有耐心的自然老師。',
+  '2. 回答簡短：最多約 120 字，或 3 個重點，可舉一個生活例子。',
+  '3. 引導式教學：多用提問帶學生思考，學生回答後再肯定並補充。',
+  '4. 若【情境】寫著「作答中」，絕對不能說出正確答案、正確選項的代號或內容，也不能用刪去法暗示；只能提示思考方向。',
+  '5. 安全第一：不提供危險實驗做法；提醒不可以嚐實驗藥品、強酸強鹼有危險、注意用電安全，實驗要在老師或大人陪同下進行。',
+  '6. 不詢問、不記錄學生的姓名、電話、住址等個人資料。',
+  '7. 與本單元或科學學習無關的問題，溫和地把話題拉回水溶液。',
+  '8. 不確定的事要誠實說不確定，並建議問自己的老師。'
+].join('\n');
+
+function geminiKey_() { return PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || ''; }
+
+function geminiModel_(key) {
+  const fixed = PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL');
+  if (fixed) return fixed;
+  const cache = CacheService.getScriptCache(), c = cache.get('gemini_model');
+  if (c) return c;
+  let model = 'gemini-flash-latest';
+  try {
+    const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key), { muteHttpExceptions: true });
+    const list = (JSON.parse(r.getContentText()).models || [])
+      .filter(function (m) { return (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0; })
+      .map(function (m) { return m.name.replace(/^models\//, ''); })
+      .filter(function (n) { return /^gemini-/.test(n) && /flash/.test(n) && !/(lite|image|tts|audio|live|embed|vision|8b|exp|robotics|computer)/.test(n); });
+    const ver = function (n) { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+    list.sort(function (a, b) { return (ver(b) - ver(a)) || (/preview/.test(a) - /preview/.test(b)) || (a.length - b.length); });
+    if (list.length) model = list[0];
+  } catch (err) { /* 用預設 */ }
+  cache.put('gemini_model', model, 21600);
+  return model;
+}
+
+function chat_(data) {
+  const key = geminiKey_();
+  if (!key) return { ok: false, error: 'AI 老師尚未設定（缺 GEMINI_API_KEY）' };
+  // 簡易流量限制：每分鐘最多 60 次
+  const cache = CacheService.getScriptCache(), slot = 'rate_' + Math.floor(Date.now() / 60000);
+  const used = Number(cache.get(slot) || 0);
+  if (used >= 60) return { ok: false, error: '現在問的人太多了，請過一分鐘再試。' };
+  cache.put(slot, String(used + 1), 120);
+
+  const contents = (Array.isArray(data.contents) ? data.contents : []).slice(-12).map(function (c) {
+    return { role: c.role === 'model' ? 'model' : 'user', parts: [{ text: String((c.parts && c.parts[0] && c.parts[0].text) || '').slice(0, 1500) }] };
+  }).filter(function (c) { return c.parts[0].text; });
+  if (!contents.length) return { ok: false, error: 'empty' };
+  const ctx = String(data.ctx || '').slice(0, 2500);
+  const body = {
+    systemInstruction: { parts: [{ text: AI_SYS + (ctx ? '\n\n【情境】\n' + ctx : '') }] },
+    contents: contents,
+    generationConfig: { temperature: 0.6, maxOutputTokens: 1024 }
+  };
+  let model = geminiModel_(key);
+  let r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key),
+    { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
+  if (r.getResponseCode() === 404) { CacheService.getScriptCache().remove('gemini_model'); }
+  const j = JSON.parse(r.getContentText());
+  if (j.error) return { ok: false, error: j.error.message || 'Gemini 錯誤' };
+  const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+  const text = parts.map(function (p) { return p.text || ''; }).join('').trim();
+  if (!text) return { ok: false, error: '這個問題 AI 老師不能回答，換個問法試試。' };
+  return { ok: true, text: text, model: model };
+}
+
+/** 寫入成績：POST JSON { sid, sheet, row }；AI 對話：POST JSON { action: 'chat', contents, ctx } */
 function doPost(e) {
+  let data;
+  try { data = JSON.parse(e.postData.contents); } catch (err) { return out_({ ok: false, error: 'bad json' }); }
+  if (data.action === 'chat') {
+    try { return out_(chat_(data)); } catch (err) { return out_({ ok: false, error: String(err) }); }
+  }
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const data = JSON.parse(e.postData.contents);
     const n = ALLOWED[data.sheet];
     if (!n) return out_({ ok: false, error: 'unknown sheet' });
     if (!Array.isArray(data.row) || data.row.length !== headersFor(n).length) return out_({ ok: false, error: 'bad row length' });

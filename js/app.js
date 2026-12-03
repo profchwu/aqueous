@@ -18,6 +18,7 @@
     if (!okApi(c.api)) c = {};
     return { api: c.api || SITE_CONFIG.SHEET_WEB_APP_URL || '', sid: c.sid || SITE_CONFIG.SHEET_ID || '' };
   })();
+  window.AQ_CFG = CFG;
   const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const pad = n => String(n).padStart(2, '0');
   const fmtTime = d => `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -121,7 +122,8 @@
   }
 
   function beginQuiz(quiz, user) {
-    quizState = { quiz, user, qs: buildQuestions(quiz), i: 0, answers: [], times: [], interactions: 0, loginTime: new Date(), done: false };
+    quizState = { quiz, user, qs: buildQuestions(quiz), i: 0, answers: [], times: [], interactions: 0, loginTime: new Date(), done: false, chat: [] };
+    if (window.AITeacher) AITeacher.onExchange = (q, ans) => { if (quizState && !quizState.done) quizState.chat.push(`[第${quizState.i + 1}題] 學生：${q}\nAI老師：${ans}`); };
     renderQuestion();
   }
 
@@ -145,6 +147,7 @@
               <div class="options" role="radiogroup">
                 ${q.opts.map((o, k) => `<button type="button" class="opt" role="radio" aria-checked="false" data-k="${k}"><span class="opt-key">${'ABCD'[k]}</span><span>${esc(o)}</span></button>`).join('')}
               </div>
+              ${aiOn() ? '<button type="button" class="ai-inline" id="ai-hint"><span class="ai-ava sm" aria-hidden="true">師</span>卡住了？問 AI 老師要提示（不會直接給答案）</button>' : ''}
               <div class="feedback" aria-live="polite"></div>
             </div>
           </div>
@@ -153,6 +156,10 @@
     if (q.type === 'lab') Labs[q.lab]($('#lab'), () => { st.interactions++; });
     $('#quit').addEventListener('click', () => { if (confirm('確定要離開嗎？這次作答不會被記錄。')) { quizState = null; location.hash = ''; } });
     $$('.opt').forEach(b => b.addEventListener('click', () => answer(Number(b.dataset.k))));
+    const hint = $('#ai-hint');
+    if (hint) hint.addEventListener('click', () => AITeacher.open({
+      context: `作答中（不可透露答案）。學生正在作答「${quiz.title}」第 ${st.i + 1} 題。\n題目：${q.q}\n選項：${q.opts.map((o, k) => 'ABCD'[k] + '. ' + o).join('　')}`,
+      label: `💡 第 ${st.i + 1} 題提示模式：AI 老師只給方向，不給答案`, prefill: '這題我卡住了，可以給我一點提示嗎？', auto: true }));
   }
 
   function answer(k) {
@@ -173,7 +180,12 @@
         <b>${ok ? '🎉 答對了！' : '💡 再想想～正確答案是 ' + 'ABCD'[q.correct]}</b>
         <p>${esc(q.explain)}</p>
       </div>
+      ${aiOn() ? '<button type="button" class="ai-inline" id="ai-explain"><span class="ai-ava sm" aria-hidden="true">師</span>' + (ok ? '想知道更多？請 AI 老師延伸說明' : '還是不懂？請 AI 老師用別的方式講解') + '</button>' : ''}
       <button type="button" class="btn btn-fill btn-block" id="next">${last ? '查看成績 →' : '下一題 →'}</button>`;
+    const ex = $('#ai-explain');
+    if (ex) ex.addEventListener('click', () => AITeacher.open({
+      context: `已作答，可以說明答案。題目：${q.q}\n學生選：${q.opts[k]}\n正確答案：${q.opts[q.correct]}\n課本解析：${q.explain}`,
+      label: `📘 第 ${st.i + 1} 題講解`, prefill: ok ? '我答對了！可以再多告訴我一點相關的知識嗎？' : `我選了「${q.opts[k]}」，為什麼不對？`, auto: true }));
     $('#next').addEventListener('click', () => { if (last) finish(); else { st.i++; renderQuestion(); } });
     $('#next').focus({ preventScroll: true });
     $('.feedback').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -199,10 +211,11 @@
       fmtTime(st.loginTime), user.email, user.sid, user.nick,
       pct(labOK, labN), pct(mcOK, mcN), pct(total, qs.length), String(st.interactions),
       ...times.map(t => `${t}秒`), `${totalTime}秒`,
-      '（網站版未啟用 AI 聊天室）',
+      st.chat.length ? st.chat.join('\n\n').slice(0, 4500) : '（本次未使用 AI 老師）',
       ...contents, diagnosis
     ];
     const payload = { sid: CFG.sid, sheet: quiz.sheet, row };
+    const diagIdx = row.length - 1;
     const rec = { id: Date.now(), quiz: quiz.id, title: quiz.title, date: fmtTime(new Date()), score, total, n: qs.length, time: totalTime, nick: user.nick, sent: false };
     const hist = store.get('aq_history', []); hist.unshift(rec); store.set('aq_history', hist.slice(0, 100));
 
@@ -219,6 +232,7 @@
             <div><span>選擇題</span><b>${pct(mcOK, mcN)}</b></div>
             <div><span>作答時間</span><b>${Math.floor(totalTime / 60)}分${totalTime % 60}秒</b></div>
           </div>
+          ${aiOn() ? '<div class="ai-card" id="ai-diag"><div class="ai-card-h"><span class="ai-ava" aria-hidden="true">師</span><b>AI 老師的學習回饋</b></div><div class="ai-card-b">✍️ AI 老師正在看你的作答，寫回饋給你…</div></div>' : ''}
           <div class="upload" id="upload" aria-live="polite"></div>
           <div class="result-actions">
             <a class="btn btn-fill" href="#quiz/${quiz.id}" id="again">再挑戰一次</a>
@@ -236,8 +250,23 @@
         </ol>
       </div>`;
     $('#again').addEventListener('click', (e) => { if (location.hash === `#quiz/${quiz.id}`) { e.preventDefault(); route(); } });
-    upload(payload, rec.id);
+    if (!aiOn()) { upload(payload, rec.id); return; }
+    const wrongTxt = qs.map((q, i) => correct[i] ? null : `・${q.q.replace('【互動實驗】', '')}（學生選：${q.opts[answers[i]]}；正確：${q.opts[q.correct]}）`).filter(Boolean).join('\n') || '（全部答對）';
+    const ctx = '測驗已結束，可以說明正確答案。';
+    const prompt = `請根據這位學生的測驗結果寫學習回饋（120 字內，分三小段）：①具體稱讚一個做得好的地方；②指出 1–2 個需要加強的觀念，用生活例子簡單說明；③最後出一個簡短的思考問題請他回答。\n測驗：${quiz.title}\n答對：${total}/${qs.length}，實驗題 ${pct(labOK, labN)}，選擇題 ${pct(mcOK, mcN)}\n答錯的題目：\n${wrongTxt}`;
+    const box = $('#ai-diag .ai-card-b');
+    Promise.race([AITeacher.ask(prompt, ctx), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000))])
+      .then(text => {
+        if (box) {
+          box.innerHTML = esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>') + '<button type="button" class="ai-inline" id="ai-reply"><span class="ai-ava sm" aria-hidden="true">師</span>回答 AI 老師的問題 / 繼續問</button>';
+          $('#ai-reply').addEventListener('click', () => AITeacher.open({ context: `${ctx}\n剛才給學生的回饋：${text}\n答錯的題目：\n${wrongTxt}`, label: '💬 和 AI 老師討論這次測驗', prefill: '', auto: false }));
+        }
+        row[diagIdx] = `[AI 老師回饋]\n${text}\n\n${diagnosis}`;
+      })
+      .catch(() => { if (box) box.textContent = 'AI 老師這次沒有連上，下面的作答回顧一樣可以幫你複習喔！'; })
+      .finally(() => upload(payload, rec.id));
   }
+  function aiOn() { return !!(window.AITeacher && AITeacher.available()); }
 
   async function send(payload) {
     // Apps Script 不支援 CORS 預檢，使用 text/plain + no-cors；送出即視為成功

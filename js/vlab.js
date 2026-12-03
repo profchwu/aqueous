@@ -120,6 +120,7 @@ const VirtualLab = (() => {
           </div>
           <div class="vp-sec">
             <h3>📓 觀察日誌</h3>
+            <button type="button" class="ai-inline" id="vl-ai"><span class="ai-ava sm" aria-hidden="true">師</span>請 AI 老師看看我的實驗，問我一個預測問題</button>
             <ol class="vlog" id="vl-log"><li class="muted">做任何操作，這裡會記錄你看到的現象和原因。</li></ol>
           </div>
           <div class="vp-sec">
@@ -245,6 +246,14 @@ const VirtualLab = (() => {
     $('#vl-probe').addEventListener('change', e => { opt.probe = e.target.checked; S.flags.ledState = null; });
     $('#vl-phm').addEventListener('change', e => { opt.phm = e.target.checked; });
     $('#vl-fast').addEventListener('change', e => { opt.fast = e.target.checked; });
+    $('#vl-ai').addEventListener('click', () => {
+      if (!window.AITeacher) return;
+      const strip = h => h.replace(/<[^>]+>/g, '');
+      const ctx = `學生正在操作「虛擬水溶液實驗室」（模擬實驗）。\n燒杯目前狀態：水 ${Math.round(S.water)} mL、${Math.round(S.temp)}°C；${strip($('#vl-contents').innerHTML.replace(/<\/div>/g, '；'))}\n` +
+        (opt.probe ? `導電電路：LED ${ledLevel() === 0 ? '不亮' : ledLevel() > 0.6 ? '明亮' : '微亮'}。\n` : '') +
+        `最近的觀察日誌：\n${logs.slice(0, 6).map(l => '・' + strip(l.msg)).join('\n') || '（尚無）'}\n請根據這些內容回應，用「預測→觀察→解釋」的方式引導學生。`;
+      AITeacher.open({ context: ctx, label: '🔬 AI 老師正在看你的實驗', prefill: '請看看我現在的實驗：發生了什麼事？再問我一個「接下來會怎樣」的預測問題。', auto: true });
+    });
     $('#vl-reset').addEventListener('click', () => {
       S = fresh(); crystals.length = dots.length = bubbles.length = steam.length = drops.length = anims.length = micro.length = 0;
       log('倒掉燒杯，換了一杯 100 mL 的清水。');

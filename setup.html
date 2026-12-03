@@ -94,6 +94,27 @@
       <p class="hint">之後要換成別的試算表，只要回到這頁換試算表網址、重新產生學生連結即可，不必重新部署。</p>
     </section>
 
+    <section class="card shu" id="ai">
+      <h2><span class="num">4</span>AI 科學老師（選用，使用 Gemini）</h2>
+      <p style="margin:0">設定後，網站右下角會出現「AI 科學老師」：學生可以發問；測驗中可以要提示（不給答案）、答完可以請 AI 講解；交卷後 AI 會寫學習回饋並出一個思考問題；虛擬實驗室可以請 AI 看實驗。學生和 AI 的對話會一起記錄在試算表的「AI教學聊天室」欄。</p>
+      <p class="hint">先到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio 取得 API Key ↗</a>（有免費額度）。再選一種方式：</p>
+
+      <h3 style="font-size:18px;margin-top:6px">方式 A｜全班使用（建議）：金鑰放在 Apps Script</h3>
+      <ol class="guide">
+        <li>到第 3 步部署的 Apps Script 專案（若是舊版程式碼，請先貼上最新的程式碼，並「管理部署作業 → 編輯 → 新版本」重新部署）。</li>
+        <li>左側齒輪 <b>專案設定</b> → 最下方 <b>指令碼屬性</b> → <b>新增指令碼屬性</b>：屬性 <code>GEMINI_API_KEY</code>，值貼上 API Key → 儲存。</li>
+        <li>按下方「測試 AI（Apps Script）」。成功後，學生從學生連結進來就能用，<b>看不到金鑰</b>。</li>
+      </ol>
+      <div class="row"><button class="btn btn-sumi" id="aitest-proxy" type="button">測試 AI（Apps Script）</button></div>
+      <p class="status" id="aistatus-proxy" hidden></p>
+
+      <h3 style="font-size:18px;margin-top:10px">方式 B｜只在這台電腦使用：貼上金鑰</h3>
+      <p class="hint" style="margin-top:-4px">金鑰只存在這台電腦的瀏覽器（localStorage），不會上傳到網站或 GitHub。適合老師用自己的電腦上課示範、或家長在家裡的電腦設定。<b>請勿在學生共用電腦輸入老師的金鑰。</b></p>
+      <label class="field">Gemini API Key<input id="aikey" type="password" autocomplete="off" placeholder="貼上 API Key"></label>
+      <div class="row"><button class="btn btn-shu" id="aikey-save" type="button">儲存在這台電腦並測試</button><button class="btn btn-line" id="aikey-clear" type="button">從這台電腦移除</button></div>
+      <p class="status" id="aistatus-key" hidden></p>
+    </section>
+
     <section class="card">
       <h2><span class="num">?</span>怎麼看成績？</h2>
       <p style="margin:0">直接打開你在第 1 步填的 Google 試算表（或按「開啟試算表看成績」）。每份測驗一個分頁：<b>前測、3-1水溶液中的物質、3-2水溶液的酸鹼性、3-3水溶液的導電性、神奇的水溶液</b>；學生每交一次就新增一列，含登入時間、信箱、學號、各題作答時間與內容、自動診斷。</p>
@@ -105,6 +126,8 @@
   <footer class="site-footer"><div class="wrap"><p>神奇的水溶液｜教師設定</p></div></footer>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>window.AQ_CFG = { api: '', sid: '' };</script>
+  <script src="js/ai.js"></script>
   <script>
   {
     const $ = s => document.querySelector(s);
@@ -156,6 +179,32 @@
       catch { $('#codehint').textContent = '請手動選取下方程式碼複製'; }
     });
     build();
+
+    // AI 設定
+    const aiS = (id, cls, html) => { const el = $(id); el.hidden = false; el.className = 'status ' + cls; el.innerHTML = html; };
+    const syncCfg = () => { window.AQ_CFG.api = okApi(api.value) ? api.value.trim() : ''; window.AQ_CFG.sid = sheetId(sheet.value.trim()); };
+    syncCfg(); [api, sheet].forEach(el => el.addEventListener('input', syncCfg));
+    $('#aikey').placeholder = AITeacher.hasLocalKey() ? '這台電腦已儲存金鑰（••••）' : '貼上 API Key';
+    $('#aitest-proxy').addEventListener('click', async () => {
+      const a = api.value.trim();
+      if (!okApi(a)) return aiS('#aistatus-proxy', 'st-no', '請先在第 1 步貼上 Apps Script 網址。');
+      aiS('#aistatus-proxy', 'st-ing', '⏳ 測試中…');
+      try {
+        const r = await fetch(a, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'chat', contents: [{ role: 'user', parts: [{ text: '請用一句話跟五年級學生打招呼。' }] }], ctx: '' }) });
+        const j = await r.json();
+        if (j.ok) aiS('#aistatus-proxy', 'st-ok', `✅ AI 老師上線了（模型：${String(j.model || '').replace(/[<>&]/g, '')}）：「${String(j.text).replace(/[<>&]/g, '').slice(0, 80)}」`);
+        else aiS('#aistatus-proxy', 'st-no', '❌ ' + String(j.error || '').replace(/[<>&]/g, '') + (/unknown sheet|bad row/.test(j.error || '') ? '<br>看起來 Apps Script 還是舊版程式碼，請貼上最新程式碼並重新部署（新版本）。' : ''));
+      } catch { aiS('#aistatus-proxy', 'st-no', '❌ 連不到 Apps Script，請確認網址與部署設定（存取：所有人）。'); }
+    });
+    $('#aikey-save').addEventListener('click', async () => {
+      const v = $('#aikey').value.trim();
+      if (v) AITeacher.setKey(v);
+      if (!AITeacher.hasLocalKey()) return aiS('#aistatus-key', 'st-no', '請先貼上 API Key。');
+      aiS('#aistatus-key', 'st-ing', '⏳ 測試金鑰中…');
+      try { const r = await AITeacher.testKey(); aiS('#aistatus-key', 'st-ok', `✅ 已儲存在這台電腦，可以使用（模型：${r.model || '自動'}）。打開網站右下角「AI 科學老師」試試看！`); $('#aikey').value = ''; $('#aikey').placeholder = '這台電腦已儲存金鑰（••••）'; }
+      catch (e) { aiS('#aistatus-key', 'st-no', '❌ 這組金鑰無法使用：' + String(e.message).replace(/[<>&]/g, '').slice(0, 100)); }
+    });
+    $('#aikey-clear').addEventListener('click', () => { AITeacher.setKey(''); $('#aikey').value = ''; $('#aikey').placeholder = '貼上 API Key'; aiS('#aistatus-key', 'st-ok', '已從這台電腦移除金鑰。'); });
   }
   </script>
 </body>
