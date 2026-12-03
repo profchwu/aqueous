@@ -373,3 +373,13 @@ button { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* 虛擬實驗室：觀察日誌與微觀圖例 */
+.vl-legend:not(:empty) { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 14px; font-size: 13px; background: #fbf8f1; border-top: 1px solid var(--line); }
+.vl-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lg { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.lg.hex { border-radius: 2px; clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.vlog { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; font-size: 14px; }
+.vlog li { padding: 8px 10px; border-radius: 10px; background: #fbf8f1; line-height: 1.6; }
+.vlog li:first-child:not(.muted) { background: var(--ai-l); animation: fade .4s; }
+.vlog time { display: inline-block; font-size: 11.5px; color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
