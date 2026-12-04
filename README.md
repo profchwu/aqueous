@@ -47,6 +47,8 @@ apps-script/Code.gs Google Apps Script（成績寫入試算表）
 - **全班使用（建議）**：Apps Script →「專案設定 → 指令碼屬性」新增 `GEMINI_API_KEY`。學生看不到金鑰，對話經 Apps Script 轉送，每分鐘上限 60 次。
 - **只在這台電腦使用**：在教師設定頁第 4 步，或網站 AI 對話視窗右上角 ⚙ 貼上金鑰；只存在該瀏覽器（localStorage），不會上傳。請勿在學生共用電腦輸入老師的金鑰。
 
+提示詞採 **RTFC 架構**（Role／Task／Format／Constraint），可在教師設定頁第 5 步修改；全班模式請貼到指令碼屬性 `AI_PROMPT`。
+
 預設模型為 **gemini-3.5-flash-lite**（金鑰清單中沒有時自動選最新的 Flash）。可在教師設定頁「測試連線」後改選；全班模式也可在指令碼屬性加 `GEMINI_MODEL` 指定，或改 `js/config.js` 的 `AI_DEFAULT_MODEL`。模型忙碌時會自動重試並暫時改用其他 Flash 模型。
 
 ## 發布到 GitHub Pages
@@ -58,3 +60,7 @@ Repository → **Settings → Pages** → Source 選 **Deploy from a branch**，
 - 題目與答案寫在 `js/questions.js`，公開網站的原始碼看得到答案；適合形成性評量與自學，不適合作為正式考試。
 - 互動實驗的數值依常見溶解度與指示劑資料簡化，僅供教學示意。
 - 外部資源僅提供連結，內容著作權屬各原網站。
+
+## 開發紀錄
+
+- [開發提示詞紀錄（docs/PROMPTS.md）](docs/PROMPTS.md)：製作本網站時下給 AI 的所有提示詞與成果。

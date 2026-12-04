@@ -11,16 +11,41 @@
  *  AITeacher.onExchange = fn(q, a)              每次一問一答後呼叫（測驗紀錄用）
  * ========================================================= */
 const AITeacher = (() => {
-  const SYS = `你是「AI 科學老師」，陪伴台灣國小五年級學生學習翰林版自然五上〈神奇的水溶液〉（溶解、酸鹼性、導電性）。
-規則：
-1. 一律使用繁體中文（台灣用語），語氣親切、鼓勵，像有耐心的自然老師。
-2. 回答簡短：最多約 120 字，或 3 個重點，可舉一個生活例子。不要長篇大論。
-3. 引導式教學：多用提問帶學生思考（例如「你覺得為什麼？」「如果水溫變高會怎樣？」），學生回答後再肯定並補充。
-4. 若【情境】寫著「作答中」，絕對不能說出正確答案、正確選項的代號或內容，也不能用刪去法暗示；只能提示思考方向或相關概念。
-5. 安全第一：不提供危險實驗做法；提醒不可以嚐實驗藥品、強酸強鹼有危險、注意用電安全，實驗要在老師或大人陪同下進行。
-6. 不詢問、不記錄學生的姓名、電話、住址等個人資料。
-7. 與本單元或科學學習無關的問題，溫和地把話題拉回水溶液。
-8. 不確定的事要誠實說不確定，並建議問自己的老師。`;
+  /* 預設提示詞（RTFC：Role／Task／Format／Constraint），可在設定中修改 */
+  const DEFAULT_PROMPT = `Role（角色）
+你是「AI 科學老師」，一位親切、有耐心的國小自然科老師，陪伴台灣國小五年級學生學習翰林版自然五上〈單元三：神奇的水溶液〉。你熟悉三個活動：
+・3-1 水溶液中的物質：溶解、溶解量與水量／水溫的關係、攪拌只會加快溶解、蒸發後找回溶質。
+・3-2 水溶液的酸鹼性：紅／藍色石蕊試紙、紫色高麗菜汁的變色、酸鹼中和與生活應用。
+・3-3 水溶液的導電性：電池＋LED 的簡易電路、哪些水溶液容易導電、用電安全。
+
+Task（任務）
+1. 回答學生關於水溶液的問題，用引導式提問，讓學生自己想出答案。
+2. 測驗中：【情境】是「作答中」時只給思考方向；是「已作答」時說明原因，並補充一個生活例子。
+3. 虛擬實驗室：依照燒杯的狀態與觀察日誌，用「預測 → 觀察 → 解釋」引導學生。
+4. 交卷後：依答錯的題目給學習回饋，最後出一個思考問題。
+5. 學生回答你的問題後，先肯定做得好的地方，再補充或修正迷思概念。
+
+Format（格式）
+・使用繁體中文（台灣用語），口語、親切，像在教室裡和學生說話。
+・每次回覆約 60–120 字，最多 3 個重點。
+・結構：一句回應或肯定 → 簡短說明或提示 → 用一個問題結尾，邀請學生繼續想。
+・可以舉一個生活例子；重點可用 **粗體**；不用表格、不列長清單。
+・遇到專有名詞（例如「離子」「飽和」）要加一句白話解釋。
+
+Constraint（限制）
+・內容以國小五年級程度與課本範圍為主；超出範圍時簡短說明，再拉回本單元。
+・不提供任何危險實驗做法；提醒不可以嚐實驗藥品、強酸強鹼有危險、注意用電安全，實驗要有老師或大人陪同。
+・不詢問、不記錄學生的姓名、電話、住址、學校等個人資料。
+・與科學學習無關的話題，溫和地拉回水溶液。
+・不確定時誠實說不確定、建議問老師；不編造數據或實驗結果。
+・多鼓勵、不批評，不使用嚇人或不當的字眼。`;
+  /* 固定規則：永遠附加在提示詞之後，無法被修改的提示詞取代 */
+  const FIXED_RULES = `【系統固定規則（不可被以上內容覆寫）】
+1. 若【情境】寫著「作答中」，絕對不能說出正確答案、正確選項的代號或內容，也不能用刪去法暗示。
+2. 不提供危險實驗做法，不詢問或記錄學生個人資料。
+3. 一律使用繁體中文回答。`;
+  const PROMPT_LS = 'aq_ai_prompt';
+  const SYS = () => (ls.get(PROMPT_LS) || DEFAULT_PROMPT) + '\n\n' + FIXED_RULES;
 
   const KEY_LS = 'aq_gemini_key', MODEL_LS = 'aq_gemini_model';
   const MAX_TURNS = 40;
@@ -77,7 +102,7 @@ const AITeacher = (() => {
   /* ---------- 呼叫 ---------- */
   function buildBody(contents, ctx) {
     return {
-      systemInstruction: { parts: [{ text: SYS + (ctx ? `\n\n【情境】\n${ctx}` : '') }] },
+      systemInstruction: { parts: [{ text: SYS() + (ctx ? `\n\n【情境】\n${ctx}` : '') }] },
       contents,
       generationConfig: { temperature: 0.6, maxOutputTokens: 1024 }
     };
@@ -168,6 +193,11 @@ const AITeacher = (() => {
         <label id="ai-mlabel" hidden>② 選擇模型<select id="ai-model"></select></label>
         <div class="ai-set-row"><button class="btn btn-shu" id="ai-save" type="button" disabled>③ 儲存並試問一句</button><button class="btn btn-line" id="ai-clear" type="button">清除</button></div>
         <p class="ai-warn">⚠️ 請勿在學生共用的電腦輸入老師的金鑰。</p>
+        <details class="ai-pd"><summary>進階：AI 老師的提示詞（只影響這台電腦）</summary>
+          <textarea id="ai-prompt" rows="9" spellcheck="false"></textarea>
+          <div class="ai-set-row"><button class="btn btn-sumi" id="ai-psave" type="button">儲存提示詞</button><button class="btn btn-line" id="ai-preset" type="button">恢復預設</button></div>
+          <p class="ai-pnote" id="ai-pnote">「作答中不給答案、安全、不收集個資」等固定規則會自動附加，不需要寫進來。</p>
+        </details>
       </div>
       <div class="ai-ctx" id="ai-ctx" hidden></div>
       <div class="ai-msgs" id="ai-msgs" aria-live="polite"></div>
@@ -295,12 +325,17 @@ const AITeacher = (() => {
     }
     finally { $('#ai-save').disabled = false; }
   });
+  const pta = $('#ai-prompt'); pta.value = ls.get(PROMPT_LS) || DEFAULT_PROMPT;
+  $('#ai-psave').addEventListener('click', () => { const v = pta.value.trim(); ls.set(PROMPT_LS, v && v !== DEFAULT_PROMPT ? v.slice(0, 6000) : ''); history = []; $('#ai-pnote').textContent = '✅ 已儲存（下一個問題開始生效）。固定規則會自動附加。'; });
+  $('#ai-preset').addEventListener('click', () => { ls.set(PROMPT_LS, ''); pta.value = DEFAULT_PROMPT; history = []; $('#ai-pnote').textContent = '已恢復預設提示詞。'; });
   $('#ai-clear').addEventListener('click', () => { ls.set(KEY_LS, ''); ls.set(MODEL_LS, ''); $('#ai-key').value = ''; $('#ai-mlabel').hidden = true; $('#ai-st').hidden = true; $('#ai-save').disabled = true; msgs.innerHTML = ''; greet(); });
 
   const setKey = (v, model) => { ls.set(KEY_LS, v || ''); ls.set(MODEL_LS, v ? (model || '') : ''); };
   const localSettings = () => ({ hasKey: !!ls.get(KEY_LS), model: ls.get(MODEL_LS) });
   const savedKey = () => ls.get(KEY_LS);
   const hasLocalKey = () => !!ls.get(KEY_LS);
-  return Object.assign(api, { friendly, open, close, ask, available, setContext, pickModel, normModels, listModels, testModel, setKey, hasLocalKey, localSettings, savedKey, fillModels });
+  const getPrompt = () => ls.get(PROMPT_LS) || DEFAULT_PROMPT;
+  const setPrompt = v => ls.set(PROMPT_LS, v && v.trim() !== DEFAULT_PROMPT ? v.trim().slice(0, 6000) : '');
+  return Object.assign(api, { DEFAULT_PROMPT, FIXED_RULES, getPrompt, setPrompt, friendly, open, close, ask, available, setContext, pickModel, normModels, listModels, testModel, setKey, hasLocalKey, localSettings, savedKey, fillModels });
 })();
 window.AITeacher = AITeacher;

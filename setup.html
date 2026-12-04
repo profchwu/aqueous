@@ -120,6 +120,24 @@
       <div class="row" id="ksave-wrap" hidden><button class="btn btn-shu" id="aikey-save" type="button">④ 儲存在這台電腦並試問一句</button></div>
     </section>
 
+    <section class="card" id="prompt">
+      <h2><span class="num">5</span>AI 老師的提示詞（RTFC 架構）</h2>
+      <p style="margin:0">提示詞決定 AI 老師的角色、要做的事、回答格式與限制。已預先設計好，可以直接用，也可以依班級需要修改。</p>
+      <p class="hint">「作答中不給答案、不教危險實驗、不收集個資、使用繁體中文」是<b>固定規則</b>，會自動附加在提示詞後面，改提示詞也不會被移除。</p>
+      <label class="field">提示詞<textarea id="ptext" rows="18" spellcheck="false" style="font:inherit;font-weight:400;font-size:14.5px;line-height:1.7;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fdfbf7;resize:vertical"></textarea><small id="pcount"></small></label>
+      <div class="row">
+        <button class="btn btn-shu" id="psave" type="button">儲存在這台電腦（方式 B）</button>
+        <button class="btn btn-sumi" id="pcopy" type="button">複製（給 Apps Script 使用）</button>
+        <button class="btn btn-line" id="preset" type="button">恢復預設</button>
+      </div>
+      <p class="status" id="pstatus" hidden></p>
+      <ol class="guide">
+        <li><b>方式 B（這台電腦）</b>：按「儲存在這台電腦」即可，下一個問題開始生效。</li>
+        <li><b>方式 A（全班）</b>：按「複製」→ 到 Apps Script「專案設定 → 指令碼屬性」新增屬性 <code>AI_PROMPT</code>，值貼上 → 儲存。刪除這個屬性就會回到預設提示詞。</li>
+      </ol>
+      <details><summary class="hint" style="cursor:pointer">查看固定規則</summary><pre class="code" id="pfixed" style="white-space:pre-wrap"></pre></details>
+    </section>
+
     <section class="card">
       <h2><span class="num">?</span>怎麼看成績？</h2>
       <p style="margin:0">直接打開你在第 1 步填的 Google 試算表（或按「開啟試算表看成績」）。每份測驗一個分頁：<b>前測、3-1水溶液中的物質、3-2水溶液的酸鹼性、3-3水溶液的導電性、神奇的水溶液</b>；學生每交一次就新增一列，含登入時間、信箱、學號、各題作答時間與內容、自動診斷。</p>
@@ -237,6 +255,17 @@
         AITeacher.setKey(key, m); $('#aikey').value = ''; $('#aikey').placeholder = `這台電腦已儲存金鑰（模型：${m}）`;
         aiS('#aistatus-key', 'st-ok', `✅ 已儲存在這台電腦（模型：${m}）。AI 老師說：「${t.replace(/[<>&]/g, '').slice(0, 80)}」`);
       } catch (e) { aiS('#aistatus-key', 'st-no', '❌ 這個模型現在無法使用：' + AITeacher.friendly(e) + ' 可以換一個模型再試。'); }
+    });
+    // 提示詞
+    const pt = $('#ptext'), pc = () => { $('#pcount').textContent = `${pt.value.length} 字${pt.value.trim() === AITeacher.DEFAULT_PROMPT ? '（預設）' : '（已修改）'}`; };
+    pt.value = AITeacher.getPrompt(); pc(); pt.addEventListener('input', pc);
+    $('#pfixed').textContent = AITeacher.FIXED_RULES;
+    const ps = (cls, html) => aiS('#pstatus', cls, html);
+    $('#psave').addEventListener('click', () => { AITeacher.setPrompt(pt.value); pc(); ps('st-ok', '✅ 已儲存在這台電腦，下一個問題開始生效。'); });
+    $('#preset').addEventListener('click', () => { AITeacher.setPrompt(''); pt.value = AITeacher.DEFAULT_PROMPT; pc(); ps('st-ok', '已恢復預設提示詞。'); });
+    $('#pcopy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(pt.value.trim()); ps('st-ok', '✅ 已複製。請到 Apps Script「專案設定 → 指令碼屬性」新增 <code>AI_PROMPT</code> 並貼上。'); }
+      catch { pt.select(); ps('st-no', '請按 Ctrl+C 複製已選取的文字。'); }
     });
     $('#aikey-clear').addEventListener('click', () => { AITeacher.setKey(''); $('#aikey').value = ''; $('#aikey').placeholder = '貼上 API Key'; $('#kmodel-wrap').hidden = true; $('#ksave-wrap').hidden = true; aiS('#aistatus-key', 'st-ok', '已從這台電腦移除金鑰。'); });
   }
