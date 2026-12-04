@@ -32,6 +32,7 @@
     ol.guide code { background: #f3eee4; padding: 1px 6px; border-radius: 6px; }
     pre.code { max-height: 240px; overflow: auto; background: #1f2a3a; color: #e6edf6; padding: 14px; border-radius: 12px; font-size: 12.5px; margin: 0; }
     .hint { font-size: 14px; color: var(--muted); margin: 0; }
+    .field select { font: inherit; font-weight: 400; font-size: 16px; padding: 12px; border: 1.5px solid var(--line); border-radius: 12px; background: #fdfbf7; }
     @media (max-width: 640px) { .result { grid-template-columns: 1fr; } #qr { margin: 0 auto; } }
   </style>
 </head>
@@ -103,16 +104,20 @@
       <ol class="guide">
         <li>到第 3 步部署的 Apps Script 專案（若是舊版程式碼，請先貼上最新的程式碼，並「管理部署作業 → 編輯 → 新版本」重新部署）。</li>
         <li>左側齒輪 <b>專案設定</b> → 最下方 <b>指令碼屬性</b> → <b>新增指令碼屬性</b>：屬性 <code>GEMINI_API_KEY</code>，值貼上 API Key → 儲存。</li>
-        <li>按下方「測試 AI（Apps Script）」。成功後，學生從學生連結進來就能用，<b>看不到金鑰</b>。</li>
+        <li>按「測試連線」→ 選擇模型 →「試問一句」。成功後學生連結會自動帶入這個模型，學生<b>看不到金鑰</b>。</li>
       </ol>
-      <div class="row"><button class="btn btn-sumi" id="aitest-proxy" type="button">測試 AI（Apps Script）</button></div>
+      <div class="row"><button class="btn btn-sumi" id="aitest-proxy" type="button">① 測試連線（Apps Script）</button></div>
       <p class="status" id="aistatus-proxy" hidden></p>
+      <label class="field" id="pmodel-wrap" hidden>② 全班使用的模型<select id="pmodel"></select><small>若某個模型常顯示「太忙」，可改選其他模型；忙碌時系統也會自動暫時改用其他 Flash 模型。</small></label>
+      <div class="row" id="pask-wrap" hidden><button class="btn btn-shu" id="pask" type="button">③ 用這個模型試問一句</button></div>
 
       <h3 style="font-size:18px;margin-top:10px">方式 B｜只在這台電腦使用：貼上金鑰</h3>
       <p class="hint" style="margin-top:-4px">金鑰只存在這台電腦的瀏覽器（localStorage），不會上傳到網站或 GitHub。適合老師用自己的電腦上課示範、或家長在家裡的電腦設定。<b>請勿在學生共用電腦輸入老師的金鑰。</b></p>
-      <label class="field">Gemini API Key<input id="aikey" type="password" autocomplete="off" placeholder="貼上 API Key"></label>
-      <div class="row"><button class="btn btn-shu" id="aikey-save" type="button">儲存在這台電腦並測試</button><button class="btn btn-line" id="aikey-clear" type="button">從這台電腦移除</button></div>
+      <label class="field">① Gemini API Key<input id="aikey" type="password" autocomplete="off" placeholder="貼上 API Key"></label>
+      <div class="row"><button class="btn btn-sumi" id="aikey-test" type="button">② 測試連線</button><button class="btn btn-line" id="aikey-clear" type="button">從這台電腦移除</button></div>
       <p class="status" id="aistatus-key" hidden></p>
+      <label class="field" id="kmodel-wrap" hidden>③ 選擇模型<select id="kmodel"></select></label>
+      <div class="row" id="ksave-wrap" hidden><button class="btn btn-shu" id="aikey-save" type="button">④ 儲存在這台電腦並試問一句</button></div>
     </section>
 
     <section class="card">
@@ -142,11 +147,12 @@
     function show(cls, html) { status.hidden = false; status.className = 'status ' + cls; status.innerHTML = html; }
     function build() {
       const a = api.value.trim(), id = sheetId(sheet.value.trim());
-      store.set('aq_teacher', { api: a, sheet: sheet.value.trim() });
+      store.set('aq_teacher', Object.assign(store.get('aq_teacher'), { api: a, sheet: sheet.value.trim() }));
       const open = $('#open');
       if (id) { open.hidden = false; open.href = `https://docs.google.com/spreadsheets/d/${id}/edit`; } else open.hidden = true;
       if (!okApi(a) || !id) { $('#link').value = ''; $('#copy').disabled = true; $('#try').hidden = true; $('#qr').innerHTML = '<span class="hint">QR Code</span>'; return null; }
-      const link = `${base}?api=${encodeURIComponent(a)}&sid=${id}`;
+      const pm = $('#pmodel') && !$('#pmodel-wrap').hidden ? $('#pmodel').value : '';
+      const link = `${base}?api=${encodeURIComponent(a)}&sid=${id}` + (pm ? `&model=${encodeURIComponent(pm)}` : '');
       $('#link').value = link; $('#copy').disabled = false; $('#try').hidden = false; $('#try').href = link;
       $('#qr').innerHTML = '';
       try { new QRCode($('#qr'), { text: link, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M }); } catch { $('#qr').innerHTML = '<span class="hint">QR 無法產生</span>'; }
@@ -184,27 +190,55 @@
     const aiS = (id, cls, html) => { const el = $(id); el.hidden = false; el.className = 'status ' + cls; el.innerHTML = html; };
     const syncCfg = () => { window.AQ_CFG.api = okApi(api.value) ? api.value.trim() : ''; window.AQ_CFG.sid = sheetId(sheet.value.trim()); };
     syncCfg(); [api, sheet].forEach(el => el.addEventListener('input', syncCfg));
-    $('#aikey').placeholder = AITeacher.hasLocalKey() ? '這台電腦已儲存金鑰（••••）' : '貼上 API Key';
+    const ls0 = AITeacher.localSettings();
+    $('#aikey').placeholder = ls0.hasKey ? `這台電腦已儲存金鑰（模型：${ls0.model || '自動'}）` : '貼上 API Key';
+    const savedT = store.get('aq_teacher');
+    // 方式 A：Apps Script
     $('#aitest-proxy').addEventListener('click', async () => {
       const a = api.value.trim();
       if (!okApi(a)) return aiS('#aistatus-proxy', 'st-no', '請先在第 1 步貼上 Apps Script 網址。');
-      aiS('#aistatus-proxy', 'st-ing', '⏳ 測試中…');
+      aiS('#aistatus-proxy', 'st-ing', '⏳ 測試連線中…');
       try {
-        const r = await fetch(a, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'chat', contents: [{ role: 'user', parts: [{ text: '請用一句話跟五年級學生打招呼。' }] }], ctx: '' }) });
+        const j = await (await fetch(`${a}?action=models`)).json();
+        if (!j.ok) return aiS('#aistatus-proxy', 'st-no', '❌ ' + String(j.error || '').replace(/[<>&]/g, '') + (!j.error ? '<br>看起來是舊版 Apps Script，請貼上最新程式碼並重新部署（新版本）。' : ''));
+        AITeacher.fillModels($('#pmodel'), j.models, savedT.model);
+        $('#pmodel-wrap').hidden = false; $('#pask-wrap').hidden = false; build();
+        aiS('#aistatus-proxy', 'st-ok', `✅ 連線成功！Apps Script 已設定金鑰，找到 ${j.models.length} 個可用模型。`);
+      } catch { aiS('#aistatus-proxy', 'st-no', '❌ 連不到 Apps Script，請確認網址與部署設定（存取：所有人），或程式碼是不是最新版。'); }
+    });
+    $('#pmodel').addEventListener('change', () => { store.set('aq_teacher', Object.assign(store.get('aq_teacher'), { model: $('#pmodel').value })); build(); });
+    $('#pask').addEventListener('click', async () => {
+      const m = $('#pmodel').value;
+      aiS('#aistatus-proxy', 'st-ing', `⏳ 用「${m}」試問一句…`);
+      try {
+        const r = await fetch(api.value.trim(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'chat', model: m, contents: [{ role: 'user', parts: [{ text: '請用一句話跟五年級學生打招呼。' }] }], ctx: '' }) });
         const j = await r.json();
-        if (j.ok) aiS('#aistatus-proxy', 'st-ok', `✅ AI 老師上線了（模型：${String(j.model || '').replace(/[<>&]/g, '')}）：「${String(j.text).replace(/[<>&]/g, '').slice(0, 80)}」`);
-        else aiS('#aistatus-proxy', 'st-no', '❌ ' + String(j.error || '').replace(/[<>&]/g, '') + (/unknown sheet|bad row/.test(j.error || '') ? '<br>看起來 Apps Script 還是舊版程式碼，請貼上最新程式碼並重新部署（新版本）。' : ''));
-      } catch { aiS('#aistatus-proxy', 'st-no', '❌ 連不到 Apps Script，請確認網址與部署設定（存取：所有人）。'); }
+        if (j.ok) aiS('#aistatus-proxy', 'st-ok', `✅ AI 老師上線了（實際使用：${String(j.model).replace(/[<>&]/g, '')}${j.fallback ? '，所選模型太忙已自動改用' : ''}）：「${String(j.text).replace(/[<>&]/g, '').slice(0, 80)}」<br>學生連結已更新，請重新複製。`);
+        else aiS('#aistatus-proxy', 'st-no', '❌ ' + AITeacher.friendly(new Error(j.error)));
+      } catch (e) { aiS('#aistatus-proxy', 'st-no', '❌ ' + AITeacher.friendly(e)); }
+    });
+    // 方式 B：這台電腦
+    $('#aikey-test').addEventListener('click', async () => {
+      const key = $('#aikey').value.trim() || AITeacher.savedKey();
+      if (!key) return aiS('#aistatus-key', 'st-no', '請先貼上 API Key。');
+      aiS('#aistatus-key', 'st-ing', '⏳ 測試連線中…');
+      try {
+        const models = await AITeacher.listModels(key);
+        AITeacher.fillModels($('#kmodel'), models, AITeacher.localSettings().model);
+        $('#kmodel-wrap').hidden = false; $('#ksave-wrap').hidden = false;
+        aiS('#aistatus-key', 'st-ok', `✅ 連線成功！找到 ${models.length} 個可用模型，請選擇一個。`);
+      } catch (e) { aiS('#aistatus-key', 'st-no', '❌ ' + String(e.message).replace(/[<>&]/g, '')); $('#kmodel-wrap').hidden = true; $('#ksave-wrap').hidden = true; }
     });
     $('#aikey-save').addEventListener('click', async () => {
-      const v = $('#aikey').value.trim();
-      if (v) AITeacher.setKey(v);
-      if (!AITeacher.hasLocalKey()) return aiS('#aistatus-key', 'st-no', '請先貼上 API Key。');
-      aiS('#aistatus-key', 'st-ing', '⏳ 測試金鑰中…');
-      try { const r = await AITeacher.testKey(); aiS('#aistatus-key', 'st-ok', `✅ 已儲存在這台電腦，可以使用（模型：${r.model || '自動'}）。打開網站右下角「AI 科學老師」試試看！`); $('#aikey').value = ''; $('#aikey').placeholder = '這台電腦已儲存金鑰（••••）'; }
-      catch (e) { aiS('#aistatus-key', 'st-no', '❌ 這組金鑰無法使用：' + String(e.message).replace(/[<>&]/g, '').slice(0, 100)); }
+      const key = $('#aikey').value.trim() || AITeacher.savedKey(), m = $('#kmodel').value;
+      aiS('#aistatus-key', 'st-ing', `⏳ 用「${m}」試問一句…`);
+      try {
+        const t = await AITeacher.testModel(key, m);
+        AITeacher.setKey(key, m); $('#aikey').value = ''; $('#aikey').placeholder = `這台電腦已儲存金鑰（模型：${m}）`;
+        aiS('#aistatus-key', 'st-ok', `✅ 已儲存在這台電腦（模型：${m}）。AI 老師說：「${t.replace(/[<>&]/g, '').slice(0, 80)}」`);
+      } catch (e) { aiS('#aistatus-key', 'st-no', '❌ 這個模型現在無法使用：' + AITeacher.friendly(e) + ' 可以換一個模型再試。'); }
     });
-    $('#aikey-clear').addEventListener('click', () => { AITeacher.setKey(''); $('#aikey').value = ''; $('#aikey').placeholder = '貼上 API Key'; aiS('#aistatus-key', 'st-ok', '已從這台電腦移除金鑰。'); });
+    $('#aikey-clear').addEventListener('click', () => { AITeacher.setKey(''); $('#aikey').value = ''; $('#aikey').placeholder = '貼上 API Key'; $('#kmodel-wrap').hidden = true; $('#ksave-wrap').hidden = true; aiS('#aistatus-key', 'st-ok', '已從這台電腦移除金鑰。'); });
   }
   </script>
 </body>

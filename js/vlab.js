@@ -252,7 +252,7 @@ const VirtualLab = (() => {
       const ctx = `學生正在操作「虛擬水溶液實驗室」（模擬實驗）。\n燒杯目前狀態：水 ${Math.round(S.water)} mL、${Math.round(S.temp)}°C；${strip($('#vl-contents').innerHTML.replace(/<\/div>/g, '；'))}\n` +
         (opt.probe ? `導電電路：LED ${ledLevel() === 0 ? '不亮' : ledLevel() > 0.6 ? '明亮' : '微亮'}。\n` : '') +
         `最近的觀察日誌：\n${logs.slice(0, 6).map(l => '・' + strip(l.msg)).join('\n') || '（尚無）'}\n請根據這些內容回應，用「預測→觀察→解釋」的方式引導學生。`;
-      AITeacher.open({ context: ctx, label: '🔬 AI 老師正在看你的實驗', prefill: '請看看我現在的實驗：發生了什麼事？再問我一個「接下來會怎樣」的預測問題。', auto: true });
+      AITeacher.open({ context: ctx, label: '🔬 AI 老師正在看你的實驗', prefill: '請看看我現在的實驗：發生了什麼事？再問我一個「接下來會怎樣」的預測問題。', auto: true, suggest: '我猜：' });
     });
     $('#vl-reset').addEventListener('click', () => {
       S = fresh(); crystals.length = dots.length = bubbles.length = steam.length = drops.length = anims.length = micro.length = 0;

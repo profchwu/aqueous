@@ -14,9 +14,9 @@
     const okApi = u => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u || '');
     const q = new URLSearchParams(location.search);
     let c = store.get('aq_cfg', {});
-    if (okApi(q.get('api'))) { c = { api: q.get('api'), sid: (q.get('sid') || '').replace(/[^\w-]/g, '') }; store.set('aq_cfg', c); }
+    if (okApi(q.get('api'))) { c = { api: q.get('api'), sid: (q.get('sid') || '').replace(/[^\w-]/g, ''), model: (q.get('model') || '').replace(/[^\w.-]/g, '') }; store.set('aq_cfg', c); }
     if (!okApi(c.api)) c = {};
-    return { api: c.api || SITE_CONFIG.SHEET_WEB_APP_URL || '', sid: c.sid || SITE_CONFIG.SHEET_ID || '' };
+    return { api: c.api || SITE_CONFIG.SHEET_WEB_APP_URL || '', sid: c.sid || SITE_CONFIG.SHEET_ID || '', model: c.model || '' };
   })();
   window.AQ_CFG = CFG;
   const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -86,15 +86,21 @@
           <h1>${quiz.title}</h1>
           <p class="muted">共 ${quiz.count} 題（${quiz.labCount} 題互動實驗 + ${quiz.count - quiz.labCount} 題隨機選擇題）。請先登入，完成後成績會自動送出給老師。</p>
           <form id="login" novalidate>
-            <label>電子信箱 <i>*</i><input type="email" name="email" required autocomplete="email" placeholder="example@school.edu.tw" value="${esc(p.email)}"></label>
-            <label>學號 <i>*</i><input type="text" name="sid" required inputmode="numeric" placeholder="例如：110001" value="${esc(p.sid)}"></label>
-            <label>匿名／暱稱 <i>*</i><input type="text" name="nick" required maxlength="20" placeholder="請輸入測驗用的暱稱" value="${esc(p.nick)}"></label>
+            <label>電子信箱 <i>*</i><input type="email" name="email" required autocomplete="email" data-sug="${esc(p.email)}" placeholder="${p.email ? esc(p.email) + '（按 Tab 帶入）' : 'example@school.edu.tw'}"></label>
+            <label>學號 <i>*</i><input type="text" name="sid" required inputmode="numeric" data-sug="${esc(p.sid)}" placeholder="${p.sid ? esc(p.sid) + '（按 Tab 帶入）' : '例如：110001'}"></label>
+            <label>匿名／暱稱 <i>*</i><input type="text" name="nick" required maxlength="20" data-sug="${esc(p.nick)}" placeholder="${p.nick ? esc(p.nick) + '（按 Tab 帶入）' : '請輸入測驗用的暱稱'}"></label>
+            ${p.email || p.sid || p.nick ? `<button type="button" class="sug-fill" id="sug-fill">↹ 帶入上次的資料（${esc(p.nick || p.sid)}）</button>` : ''}
             <p class="form-err" role="alert"></p>
             <button class="btn btn-fill btn-block" type="submit">進入測驗 →</button>
           </form>
           ${CFG.api ? '' : '<p class="notice">ℹ️ 老師尚未設定成績回傳網址，本次成績只會保存在這台裝置上。</p>'}
         </div>
       </div>`;
+    $$('#login [data-sug]').forEach(inp => inp.addEventListener('keydown', e => {
+      if (e.key === 'Tab' && !e.shiftKey && inp.dataset.sug && !inp.value.trim()) { e.preventDefault(); inp.value = inp.dataset.sug; const next = inp.closest('label').nextElementSibling?.querySelector('input'); (next || $('#login button[type=submit]')).focus(); }
+    }));
+    const fill = $('#sug-fill');
+    if (fill) fill.addEventListener('click', () => { $$('#login [data-sug]').forEach(inp => { if (!inp.value.trim()) inp.value = inp.dataset.sug; }); fill.remove(); $('#login button[type=submit]').focus(); });
     $('#login').addEventListener('submit', (e) => {
       e.preventDefault();
       const f = e.target, email = f.email.value.trim(), sid = f.sid.value.trim(), nick = f.nick.value.trim();
@@ -159,7 +165,7 @@
     const hint = $('#ai-hint');
     if (hint) hint.addEventListener('click', () => AITeacher.open({
       context: `作答中（不可透露答案）。學生正在作答「${quiz.title}」第 ${st.i + 1} 題。\n題目：${q.q}\n選項：${q.opts.map((o, k) => 'ABCD'[k] + '. ' + o).join('　')}`,
-      label: `💡 第 ${st.i + 1} 題提示模式：AI 老師只給方向，不給答案`, prefill: '這題我卡住了，可以給我一點提示嗎？', auto: true }));
+      label: `💡 第 ${st.i + 1} 題提示模式：AI 老師只給方向，不給答案`, prefill: '這題我卡住了，可以給我一點提示嗎？', auto: true, suggest: '我還是不太懂，可以再多給一點提示嗎？' }));
   }
 
   function answer(k) {
@@ -185,7 +191,7 @@
     const ex = $('#ai-explain');
     if (ex) ex.addEventListener('click', () => AITeacher.open({
       context: `已作答，可以說明答案。題目：${q.q}\n學生選：${q.opts[k]}\n正確答案：${q.opts[q.correct]}\n課本解析：${q.explain}`,
-      label: `📘 第 ${st.i + 1} 題講解`, prefill: ok ? '我答對了！可以再多告訴我一點相關的知識嗎？' : `我選了「${q.opts[k]}」，為什麼不對？`, auto: true }));
+      label: `📘 第 ${st.i + 1} 題講解`, prefill: ok ? '我答對了！可以再多告訴我一點相關的知識嗎？' : `我選了「${q.opts[k]}」，為什麼不對？`, auto: true, suggest: '可以用生活中的例子再說明一次嗎？' }));
     $('#next').addEventListener('click', () => { if (last) finish(); else { st.i++; renderQuestion(); } });
     $('#next').focus({ preventScroll: true });
     $('.feedback').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -259,7 +265,7 @@
       .then(text => {
         if (box) {
           box.innerHTML = esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>') + '<button type="button" class="ai-inline" id="ai-reply"><span class="ai-ava sm" aria-hidden="true">師</span>回答 AI 老師的問題 / 繼續問</button>';
-          $('#ai-reply').addEventListener('click', () => AITeacher.open({ context: `${ctx}\n剛才給學生的回饋：${text}\n答錯的題目：\n${wrongTxt}`, label: '💬 和 AI 老師討論這次測驗', prefill: '', auto: false }));
+          $('#ai-reply').addEventListener('click', () => AITeacher.open({ context: `${ctx}\n剛才給學生的回饋：${text}\n答錯的題目：\n${wrongTxt}`, label: '💬 和 AI 老師討論這次測驗', prefill: '', auto: false, suggest: '我來回答你的問題：' }));
         }
         row[diagIdx] = `[AI 老師回饋]\n${text}\n\n${diagnosis}`;
       })

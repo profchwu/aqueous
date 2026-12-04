@@ -33,23 +33,41 @@ const AITeacher = (() => {
   let turns = 0, busy = false, history = [], context = '';
   const api = { onExchange: null };
 
-  /* ---------- 模型選擇：挑最新的 Flash ---------- */
-  function pickModel(list) {
-    const ok = list.filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-      .map(m => m.name.replace(/^models\//, ''))
-      .filter(n => /^gemini-/.test(n) && /flash/.test(n) && !/(lite|image|tts|audio|live|embed|vision|8b|exp|robotics|computer)/.test(n));
-    const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
-    ok.sort((a, b) => (ver(b) - ver(a)) || (/preview/.test(a) - /preview/.test(b)) || (a.length - b.length));
-    return ok[0] || 'gemini-flash-latest';
+  /* ---------- 模型：列出可用模型、推薦最新的 Flash ---------- */
+  const SKIP = /(embed|tts|image|audio|live|vision|robotics|computer|aqa|learnlm|gemma)/;
+  const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+  function normModels(list) {
+    const out = (list || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => ({ id: m.name.replace(/^models\//, ''), name: m.displayName || m.name.replace(/^models\//, '') }))
+      .filter(m => /^gemini-/.test(m.id) && !SKIP.test(m.id));
+    out.sort((a, b) => (ver(b.id) - ver(a.id)) || (/preview|exp/.test(a.id) - /preview|exp/.test(b.id)) || (/flash/.test(b.id) - /flash/.test(a.id)) || (/lite/.test(a.id) - /lite/.test(b.id)) || (a.id.length - b.id.length));
+    const rec = out.find(m => /flash/.test(m.id) && !/lite|preview|exp/.test(m.id)) || out.find(m => /flash/.test(m.id)) || out[0];
+    out.forEach(m => { m.rec = !!rec && m.id === rec.id; });
+    return out;
+  }
+  function pickModel(list) { const m = normModels(list).find(x => x.rec); return m ? m.id : 'gemini-flash-latest'; }
+  /** 測試連線：用金鑰列出可用模型（不耗用額度） */
+  async function listModels(key) {
+    let r;
+    try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`); }
+    catch { throw new Error('連不到 Google（請檢查網路）'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(/API key not valid|API_KEY_INVALID/i.test(j.error?.message || '') ? '金鑰不正確，請重新複製貼上' : (j.error?.message || `連線失敗（${r.status}）`));
+    const models = normModels(j.models);
+    if (!models.length) throw new Error('這組金鑰沒有可用的對話模型');
+    return models;
+  }
+  /** 用指定模型問一句，確認真的能回答 */
+  async function testModel(key, model) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: '請用一句繁體中文跟五年級學生打招呼。' }] }], generationConfig: { maxOutputTokens: 256 } }) });
+    const j = await r.json().catch(() => ({}));
+    if (j.error) throw new Error(j.error.message || 'api');
+    return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim() || '（模型有回應）';
   }
   async function localModel(key) {
     const cached = ls.get(MODEL_LS);
     if (cached) return cached;
-    try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`);
-      const j = await r.json();
-      if (j.models) { const m = pickModel(j.models); ls.set(MODEL_LS, m); return m; }
-    } catch {}
+    try { const m = (await listModels(key)).find(x => x.rec); if (m) { ls.set(MODEL_LS, m.id); return m.id; } } catch {}
     return 'gemini-flash-latest';
   }
 
@@ -62,20 +80,59 @@ const AITeacher = (() => {
     };
   }
   async function viaProxy(contents, ctx) {
-    const r = await fetch(cfg().api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'chat', contents, ctx: String(ctx || '').slice(0, 2500) }) });
+    const r = await fetch(cfg().api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'chat', model: cfg().model || '', contents, ctx: String(ctx || '').slice(0, 2500) }) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'proxy');
+    if (j.fallback) notice(`（${j.fallback} 目前太忙，這次改用 ${j.model} 回答）`);
     return j.text;
   }
-  async function viaKey(contents, ctx, retry = true) {
-    const key = ls.get(KEY_LS); if (!key) throw new Error('nokey');
-    const model = await localModel(key);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const BUSY = /high demand|overloaded|UNAVAILABLE|try again later|503|RESOURCE_EXHAUSTED|429|quota|rate/i;
+  let modelCache = null;
+  async function genOnce(key, model, contents, ctx) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildBody(contents, ctx)) });
-    const j = await r.json();
-    if (j.error) { if (retry && r.status === 404) { ls.set(MODEL_LS, ''); return viaKey(contents, ctx, false); } throw new Error(j.error.message || 'api'); }
+    const j = await r.json().catch(() => ({}));
+    if (j.error || !r.ok) { const e = new Error(j.error?.message || `HTTP ${r.status}`); e.status = r.status; e.code = j.error?.status || ''; throw e; }
     const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-    if (!text) throw new Error(j.promptFeedback?.blockReason ? '這個問題 AI 老師不能回答，換個問法試試。' : 'empty');
+    if (!text) throw new Error(j.promptFeedback?.blockReason ? 'blocked' : 'empty');
     return text;
+  }
+  /** 先用選定模型；忙碌就等一下重試，再不行改用其他可用模型 */
+  async function viaKey(contents, ctx) {
+    const key = ls.get(KEY_LS); if (!key) throw new Error('nokey');
+    const main = await localModel(key);
+    const tries = [main, main];
+    try {
+      if (!modelCache) modelCache = await listModels(key);
+      modelCache.filter(m => m.id !== main && /flash/.test(m.id)).slice(0, 2).forEach(m => tries.push(m.id));
+    } catch {}
+    let lastErr;
+    for (let i = 0; i < tries.length; i++) {
+      try {
+        const t = await genOnce(key, tries[i], contents, ctx);
+        if (tries[i] !== main) notice(`（${main} 目前太忙，這次改用 ${tries[i]} 回答）`);
+        return t;
+      } catch (e) {
+        lastErr = e;
+        const busy = BUSY.test(e.message) || BUSY.test(e.code) || [429, 500, 503].includes(e.status);
+        const gone = e.status === 404;
+        if (!busy && !gone) break;
+        if (gone && tries[i] === main) ls.set(MODEL_LS, '');
+        if (i === 0 && busy) await sleep(1500);
+      }
+    }
+    throw lastErr;
+  }
+  /** 把錯誤轉成給學生看的中文 */
+  function friendly(e) {
+    const m = String(e && e.message || e);
+    if (/nokey/.test(m)) return '還沒有設定 AI 連線喔，請老師幫忙設定。';
+    if (/high demand|overloaded|UNAVAILABLE|503|太忙/i.test(m)) return '現在全世界很多人在用 AI，Google 的伺服器太忙了 😅 我已經自動重試和換模型，還是沒成功。請等 1 分鐘再問一次；老師也可以到 ⚙ 換一個模型。';
+    if (/RESOURCE_EXHAUSTED|429|quota|rate/i.test(m)) return '問題送得太快，或今天的免費額度用完了。請休息一下再問；如果一直出現，請老師檢查 API Key 的額度。';
+    if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED|403/i.test(m)) return 'API Key 好像不對或沒有權限，請老師到 ⚙ 重新設定。';
+    if (/blocked/.test(m)) return '這個問題 AI 老師不能回答，換個問法試試看。';
+    if (/Failed to fetch|NetworkError|proxy|Load failed/i.test(m)) return '連不上 AI 老師，請檢查網路，或請老師確認設定。';
+    return 'AI 老師暫時無法回答，請稍後再試。';
   }
   async function call(contents, ctx) {
     if (cfg().api && proxyOK !== false) {
@@ -101,14 +158,18 @@ const AITeacher = (() => {
         <button class="ai-icon" id="ai-close" type="button" aria-label="關閉">✕</button>
       </header>
       <div class="ai-set" id="ai-set" hidden>
-        <p>貼上 Gemini API Key 後按「儲存」，金鑰<b>只存在這台電腦的瀏覽器</b>，不會上傳到網站。若老師已在 Apps Script 設定好，這裡不用填。<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">取得免費 API Key ↗</a></p>
-        <label>Gemini API Key<input id="ai-key" type="password" autocomplete="off" placeholder="貼上 API Key（只存在這台裝置）"></label>
-        <div class="ai-set-row"><button class="btn btn-sumi" id="ai-save" type="button">儲存</button><button class="btn btn-line" id="ai-clear" type="button">清除</button></div>
+        <p>金鑰<b>只存在這台電腦的瀏覽器</b>，不會上傳到網站。若老師已在 Apps Script 設定好，這裡不用填。<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">取得免費 API Key ↗</a></p>
+        <label>① 貼上 Gemini API Key<input id="ai-key" type="password" autocomplete="off" placeholder="貼上 API Key"></label>
+        <div class="ai-set-row"><button class="btn btn-sumi" id="ai-test" type="button">測試連線</button></div>
+        <p class="ai-st" id="ai-st" hidden></p>
+        <label id="ai-mlabel" hidden>② 選擇模型<select id="ai-model"></select></label>
+        <div class="ai-set-row"><button class="btn btn-shu" id="ai-save" type="button" disabled>③ 儲存並試問一句</button><button class="btn btn-line" id="ai-clear" type="button">清除</button></div>
         <p class="ai-warn">⚠️ 請勿在學生共用的電腦輸入老師的金鑰。</p>
       </div>
       <div class="ai-ctx" id="ai-ctx" hidden></div>
       <div class="ai-msgs" id="ai-msgs" aria-live="polite"></div>
       <div class="ai-chips" id="ai-chips">${CHIPS.map(c => `<button type="button" class="ai-chip">${c}</button>`).join('')}</div>
+      <button type="button" class="ai-sug" id="ai-sug" hidden><span class="ai-sug-k">Tab</span><span id="ai-sug-t"></span></button>
       <form class="ai-form" id="ai-form">
         <textarea id="ai-in" rows="1" maxlength="200" placeholder="想問什麼？例如：為什麼食鹽水會導電？" aria-label="輸入問題"></textarea>
         <button class="btn btn-shu" type="submit" id="ai-send">送出</button>
@@ -122,6 +183,16 @@ const AITeacher = (() => {
     const d = document.createElement('div'); d.className = 'ai-msg ' + role; d.innerHTML = html;
     msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight; return d;
   }
+  const FOLLOW = ['可以舉一個生活中的例子嗎？', '為什麼會這樣呢？', '那如果換成糖水，結果會一樣嗎？', '可以出一題類似的題目考考我嗎？', '我想知道在家裡可以怎麼安全地觀察這個現象？'];
+  let sugText = '', followIdx = 0;
+  function setSuggest(t) {
+    sugText = t || '';
+    const inp = $('#ai-in');
+    inp.placeholder = sugText ? `${sugText}（按 Tab 帶入）` : '想問什麼？';
+    $('#ai-sug').hidden = !sugText || !!inp.value.trim();
+    $('#ai-sug-t').textContent = sugText;
+  }
+  function notice(t) { const d = document.createElement('div'); d.className = 'ai-note'; d.textContent = t; msgs.appendChild(d); }
   function greet() {
     if (msgs.childElementCount) return;
     bubble('bot', available()
@@ -139,6 +210,7 @@ const AITeacher = (() => {
     if (opts.context !== undefined) { setContext(opts.context, opts.label); history = []; msgs.innerHTML = ''; }
     else if (context) { setContext('', ''); history = []; msgs.innerHTML = ''; }
     greet();
+    setSuggest(opts.suggest || (context ? '可以用生活中的例子再說明一次嗎？' : CHIPS[followIdx++ % CHIPS.length]));
     if (opts.prefill && opts.auto) send(opts.prefill);
     else if (opts.prefill) $('#ai-in').value = opts.prefill;
     setTimeout(() => $('#ai-in').focus({ preventScroll: true }), 50);
@@ -159,10 +231,11 @@ const AITeacher = (() => {
       history.push({ role: 'model', parts: [{ text: ans }] });
       wait.className = 'ai-msg bot'; wait.innerHTML = md(ans);
       if (api.onExchange) api.onExchange(text, ans);
+      setSuggest(api._nextSuggest || FOLLOW[followIdx++ % FOLLOW.length]); api._nextSuggest = null;
     } catch (e) {
       history.pop();
       wait.className = 'ai-msg bot err';
-      wait.textContent = /nokey|proxy|Failed to fetch|NetworkError/i.test(String(e.message)) ? '連不上 AI 老師，請檢查網路或請老師確認設定。' : `AI 老師暫時無法回答：${String(e.message).slice(0, 80)}`;
+      wait.textContent = friendly(e);
     } finally { busy = false; $('#ai-send').disabled = false; msgs.scrollTop = msgs.scrollHeight; }
   }
 
@@ -175,23 +248,56 @@ const AITeacher = (() => {
   $('#ai-close').addEventListener('click', close);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) close(); });
   $('#ai-form').addEventListener('submit', e => { e.preventDefault(); send($('#ai-in').value); });
-  $('#ai-in').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($('#ai-in').value); } });
+  $('#ai-in').addEventListener('keydown', e => {
+    if (e.key === 'Tab' && !e.shiftKey && sugText && !e.target.value.trim()) { e.preventDefault(); e.target.value = sugText; $('#ai-sug').hidden = true; return; }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($('#ai-in').value); } });
+  $('#ai-in').addEventListener('input', e => { $('#ai-sug').hidden = !sugText || !!e.target.value.trim(); });
+  $('#ai-sug').addEventListener('click', () => { const i = $('#ai-in'); i.value = sugText; $('#ai-sug').hidden = true; i.focus(); });
   $('#ai-chips').addEventListener('click', e => { const b = e.target.closest('.ai-chip'); if (b) send(b.textContent); });
-  $('#ai-gear').addEventListener('click', () => { const s = $('#ai-set'); s.hidden = !s.hidden; $('#ai-key').value = ls.get(KEY_LS) ? '••••••••' : ''; });
-  $('#ai-save').addEventListener('click', async () => {
-    const v = $('#ai-key').value.trim();
-    if (v && !/^•+$/.test(v)) { ls.set(KEY_LS, v); ls.set(MODEL_LS, ''); proxyOK = cfg().api ? null : false; }
-    if (!ls.get(KEY_LS)) return;
-    $('#ai-set').hidden = true; msgs.innerHTML = ''; greet();
-    const t = bubble('bot typing', '<span></span><span></span><span></span>');
-    try { await viaKey([{ role: 'user', parts: [{ text: '請用一句話跟五年級學生打招呼。' }] }], ''); t.className = 'ai-msg bot ok'; t.textContent = `✅ 金鑰可以使用（模型：${ls.get(MODEL_LS) || '自動'}），已存在這台電腦。`; }
-    catch (e) { t.className = 'ai-msg bot err'; t.textContent = '❌ 這組金鑰無法使用：' + String(e.message).slice(0, 80); $('#ai-set').hidden = false; }
+  const st = (cls, txt) => { const e = $('#ai-st'); e.hidden = false; e.className = 'ai-st ' + cls; e.textContent = txt; };
+  const fillModels = (sel, models, current) => {
+    sel.innerHTML = models.map(m => `<option value="${esc(m.id)}">${esc(m.name)}${m.rec ? '（推薦）' : ''}</option>`).join('');
+    const pick = models.find(m => m.id === current) || models.find(m => m.rec) || models[0];
+    if (pick) sel.value = pick.id;
+  };
+  $('#ai-gear').addEventListener('click', () => {
+    const s2 = $('#ai-set'); s2.hidden = !s2.hidden;
+    $('#ai-key').value = ''; $('#ai-key').placeholder = ls.get(KEY_LS) ? `已儲存金鑰（模型：${ls.get(MODEL_LS) || '自動'}）` : '貼上 API Key';
   });
-  $('#ai-clear').addEventListener('click', () => { ls.set(KEY_LS, ''); ls.set(MODEL_LS, ''); $('#ai-key').value = ''; msgs.innerHTML = ''; greet(); });
+  $('#ai-test').addEventListener('click', async () => {
+    const key = $('#ai-key').value.trim() || ls.get(KEY_LS);
+    if (!key) return st('no', '請先貼上 API Key。');
+    st('ing', '⏳ 測試連線中…'); $('#ai-test').disabled = true;
+    try {
+      const models = await listModels(key);
+      fillModels($('#ai-model'), models, ls.get(MODEL_LS));
+      $('#ai-mlabel').hidden = false; $('#ai-save').disabled = false;
+      st('ok', `✅ 連線成功！找到 ${models.length} 個可用模型，請選擇一個。`);
+    } catch (e) { st('no', '❌ ' + e.message); $('#ai-mlabel').hidden = true; $('#ai-save').disabled = true; }
+    finally { $('#ai-test').disabled = false; }
+  });
+  $('#ai-save').addEventListener('click', async () => {
+    const key = $('#ai-key').value.trim() || ls.get(KEY_LS), model = $('#ai-model').value;
+    if (!key || !model) return;
+    st('ing', `⏳ 用「${model}」試問一句…`); $('#ai-save').disabled = true;
+    try {
+      const t = await testModel(key, model);
+      modelCache = null; ls.set(KEY_LS, key); ls.set(MODEL_LS, model); proxyOK = cfg().api ? null : false;
+      $('#ai-set').hidden = true; $('#ai-st').hidden = true; msgs.innerHTML = ''; greet();
+      bubble('bot ok', `✅ 已儲存在這台電腦（模型：${esc(model)}）。<br>AI 老師說：「${esc(t.slice(0, 80))}」`);
+    } catch (e) {
+      const sel = $('#ai-model'), opts = [...sel.options], i = opts.findIndex(o => o.value === model), nx = opts[(i + 1) % opts.length];
+      if (BUSY.test(e.message)) { if (nx && nx.value !== model) sel.value = nx.value; st('no', `❌「${model}」現在太多人使用、暫時忙碌。已幫你改選「${sel.value}」，請再按一次「儲存並試問一句」。`); }
+      else st('no', '❌ ' + friendly(e));
+    }
+    finally { $('#ai-save').disabled = false; }
+  });
+  $('#ai-clear').addEventListener('click', () => { ls.set(KEY_LS, ''); ls.set(MODEL_LS, ''); $('#ai-key').value = ''; $('#ai-mlabel').hidden = true; $('#ai-st').hidden = true; $('#ai-save').disabled = true; msgs.innerHTML = ''; greet(); });
 
-  const setKey = v => { ls.set(KEY_LS, v || ''); ls.set(MODEL_LS, ''); };
+  const setKey = (v, model) => { ls.set(KEY_LS, v || ''); ls.set(MODEL_LS, v ? (model || '') : ''); };
+  const localSettings = () => ({ hasKey: !!ls.get(KEY_LS), model: ls.get(MODEL_LS) });
+  const savedKey = () => ls.get(KEY_LS);
   const hasLocalKey = () => !!ls.get(KEY_LS);
-  const testKey = () => viaKey([{ role: 'user', parts: [{ text: '請用一句話跟五年級學生打招呼。' }] }], '').then(t => ({ text: t, model: ls.get(MODEL_LS) }));
-  return Object.assign(api, { open, close, ask, available, setContext, pickModel, setKey, hasLocalKey, testKey });
+  return Object.assign(api, { friendly, open, close, ask, available, setContext, pickModel, normModels, listModels, testModel, setKey, hasLocalKey, localSettings, savedKey, fillModels });
 })();
 window.AITeacher = AITeacher;

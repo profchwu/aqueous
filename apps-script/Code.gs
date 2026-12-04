@@ -60,6 +60,12 @@ function ensureSheet_(ss, name) {
 function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.action === 'aiping') return out_({ ok: true, ai: !!geminiKey_() });
+  if (p.action === 'models') {
+    const key = geminiKey_();
+    if (!key) return out_({ ok: false, error: '尚未設定 GEMINI_API_KEY（專案設定 → 指令碼屬性）' });
+    try { CacheService.getScriptCache().remove('gemini_models'); return out_({ ok: true, models: listModels_(key) }); }
+    catch (err) { return out_({ ok: false, error: String(err.message || err) }); }
+  }
   if (p.action !== 'ping') return out_({ ok: true, service: '神奇的水溶液 成績回傳' });
   try {
     const ss = openBook_(p.sid);
@@ -86,24 +92,32 @@ const AI_SYS = [
 
 function geminiKey_() { return PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || ''; }
 
+/** 列出這組金鑰可用的對話模型（快取 6 小時），第一個推薦 */
+function listModels_(key) {
+  const cache = CacheService.getScriptCache(), c = cache.get('gemini_models');
+  if (c) return JSON.parse(c);
+  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key), { muteHttpExceptions: true });
+  const j = JSON.parse(r.getContentText());
+  if (j.error) throw new Error(j.error.message || '無法列出模型');
+  const ver = function (n) { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+  const list = (j.models || [])
+    .filter(function (m) { return (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0; })
+    .map(function (m) { return { id: m.name.replace(/^models\//, ''), name: m.displayName || m.name }; })
+    .filter(function (m) { return /^gemini-/.test(m.id) && !/(embed|tts|image|audio|live|vision|robotics|computer|aqa|learnlm|gemma)/.test(m.id); });
+  list.sort(function (a, b) {
+    return (ver(b.id) - ver(a.id)) || (/preview|exp/.test(a.id) - /preview|exp/.test(b.id)) || (/flash/.test(b.id) - /flash/.test(a.id)) || (/lite/.test(a.id) - /lite/.test(b.id)) || (a.id.length - b.id.length);
+  });
+  const rec = list.filter(function (m) { return /flash/.test(m.id) && !/lite|preview|exp/.test(m.id); })[0] || list[0];
+  list.forEach(function (m) { m.rec = !!rec && m.id === rec.id; });
+  cache.put('gemini_models', JSON.stringify(list), 21600);
+  return list;
+}
+
 function geminiModel_(key) {
   const fixed = PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL');
   if (fixed) return fixed;
-  const cache = CacheService.getScriptCache(), c = cache.get('gemini_model');
-  if (c) return c;
-  let model = 'gemini-flash-latest';
-  try {
-    const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key), { muteHttpExceptions: true });
-    const list = (JSON.parse(r.getContentText()).models || [])
-      .filter(function (m) { return (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0; })
-      .map(function (m) { return m.name.replace(/^models\//, ''); })
-      .filter(function (n) { return /^gemini-/.test(n) && /flash/.test(n) && !/(lite|image|tts|audio|live|embed|vision|8b|exp|robotics|computer)/.test(n); });
-    const ver = function (n) { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
-    list.sort(function (a, b) { return (ver(b) - ver(a)) || (/preview/.test(a) - /preview/.test(b)) || (a.length - b.length); });
-    if (list.length) model = list[0];
-  } catch (err) { /* 用預設 */ }
-  cache.put('gemini_model', model, 21600);
-  return model;
+  try { const rec = listModels_(key).filter(function (m) { return m.rec; })[0]; if (rec) return rec.id; } catch (err) {}
+  return 'gemini-flash-latest';
 }
 
 function chat_(data) {
@@ -125,16 +139,32 @@ function chat_(data) {
     contents: contents,
     generationConfig: { temperature: 0.6, maxOutputTokens: 1024 }
   };
-  let model = geminiModel_(key);
-  let r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key),
-    { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
-  if (r.getResponseCode() === 404) { CacheService.getScriptCache().remove('gemini_model'); }
-  const j = JSON.parse(r.getContentText());
-  if (j.error) return { ok: false, error: j.error.message || 'Gemini 錯誤' };
+  // 模型：老師在學生連結指定的 → 指令碼屬性 GEMINI_MODEL → 推薦模型；忙碌時改用其他 Flash
+  let list = [];
+  try { list = listModels_(key); } catch (err) {}
+  const ids = list.map(function (m) { return m.id; });
+  const main = (data.model && ids.indexOf(data.model) >= 0) ? data.model : geminiModel_(key);
+  const tries = [main, main].concat(ids.filter(function (id) { return id !== main && /flash/.test(id); }).slice(0, 2));
+  let model = main, j = null, lastErr = '';
+  for (let i = 0; i < tries.length; i++) {
+    model = tries[i];
+    const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key),
+      { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
+    const code = r.getResponseCode();
+    j = JSON.parse(r.getContentText());
+    if (!j.error && code === 200) break;
+    lastErr = (j.error && (j.error.status + ' ' + j.error.message)) || ('HTTP ' + code);
+    const busy = [429, 500, 503].indexOf(code) >= 0 || /high demand|overloaded|UNAVAILABLE|RESOURCE_EXHAUSTED/i.test(lastErr);
+    if (code === 404) CacheService.getScriptCache().remove('gemini_models');
+    if (!busy && code !== 404) break;
+    if (i === 0 && busy) Utilities.sleep(1500);
+    j = null;
+  }
+  if (!j || j.error) return { ok: false, error: lastErr || 'Gemini 錯誤' };
   const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
   const text = parts.map(function (p) { return p.text || ''; }).join('').trim();
-  if (!text) return { ok: false, error: '這個問題 AI 老師不能回答，換個問法試試。' };
-  return { ok: true, text: text, model: model };
+  if (!text) return { ok: false, error: 'blocked' };
+  return { ok: true, text: text, model: model, fallback: model !== main ? main : '' };
 }
 
 /** 寫入成績：POST JSON { sid, sheet, row }；AI 對話：POST JSON { action: 'chat', contents, ctx } */
