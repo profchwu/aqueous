@@ -63,4 +63,5 @@ Repository → **Settings → Pages** → Source 選 **Deploy from a branch**，
 
 ## 開發紀錄
 
-- [開發提示詞紀錄（docs/PROMPTS.md）](docs/PROMPTS.md)：製作本網站時下給 AI 的所有提示詞與成果。
+- [Prompt 開發說明（互動版，可一鍵複製）](https://profchwu.github.io/aqueous/tutorial.html)
+- [Prompt 開發說明（docs/PROMPTS.md）](docs/PROMPTS.md)：6 大步驟、關鍵提示詞與 RTFC 提示詞。

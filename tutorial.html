@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prompt 開發說明：6 步用 AI 做教學網站｜神奇的水溶液</title>
+  <meta name="description" content="一步一步跟著做：用提示詞請 AI 重製教學網站、設計外觀、加入互動實驗、成績回傳與 AI 科學老師。每個提示詞都可以一鍵複製。">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧪</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700;900&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .tut-hero { padding: 48px 0 28px; display: flex; flex-direction: column; gap: 14px; }
+    .tut-hero h1 { font-size: clamp(30px, 5vw, 46px); color: var(--ai); letter-spacing: 4px; }
+    .tut-hero p { margin: 0; font-size: 18px; color: var(--ink2); max-width: 720px; }
+    .how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+    .how div { background: #fff; border-radius: 16px; padding: 16px; box-shadow: var(--shadow); font-size: 15px; }
+    .how b { display: block; font-family: var(--serif); color: var(--shu); font-size: 17px; margin-bottom: 4px; }
+    .progress-box { display: flex; align-items: center; gap: 14px; background: #fff; border-radius: 16px; padding: 14px 18px; box-shadow: var(--shadow); margin: 18px 0 8px; position: sticky; top: 76px; z-index: 5; }
+    .progress-box .bar { flex: 1; height: 10px; background: #e6dfd2; border-radius: 99px; overflow: hidden; }
+    .progress-box .bar span { display: block; height: 100%; background: var(--shu); width: 0; transition: width .4s; }
+    .progress-box b { font-family: var(--serif); white-space: nowrap; }
+    .stage-nav { display: flex; gap: 8px; overflow-x: auto; padding: 6px 0 2px; scrollbar-width: none; }
+    .stage-nav a { flex: none; padding: 8px 14px; border-radius: 999px; background: #fff; border: 1px solid var(--line); text-decoration: none; color: var(--ink2); font-size: 14px; }
+    .stage-nav a:hover { border-color: var(--ai); color: var(--ai); }
+    .stage { padding-top: 40px; scroll-margin-top: 150px; }
+    .stage-h { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+    .stage-h h2 { font-size: clamp(24px, 3.4vw, 32px); letter-spacing: 4px; }
+    .stage-h span { color: var(--shu); font-family: var(--serif); font-weight: 900; letter-spacing: 3px; }
+    .stage > p { margin: 0 0 18px; color: var(--muted); }
+    .step { scroll-margin-top: 150px; background: #fff; border-radius: var(--radius); border-top: 5px solid var(--ai); box-shadow: var(--shadow); padding: 24px; margin-bottom: 18px; display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 150px; }
+    .step.done { border-top-color: #4d7a4a; }
+    .step-top { display: flex; align-items: flex-start; gap: 14px; }
+    .step-n { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--ai); color: #fff; display: grid; place-items: center; font-family: var(--serif); font-weight: 900; font-size: 19px; }
+    .step.done .step-n { background: #4d7a4a; }
+    .step-top h3 { font-size: 21px; line-height: 1.4; }
+    .step-top p { margin: 4px 0 0; color: var(--ink2); }
+    .check { margin-left: auto; flex: none; display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); cursor: pointer; padding: 6px 10px; border-radius: 10px; background: #f7f3ea; min-height: 40px; user-select: none; }
+    .check input { width: 18px; height: 18px; accent-color: #4d7a4a; }
+    .prompt { position: relative; background: #1f2a3a; color: #eef3fa; border-radius: 14px; padding: 16px 16px 16px 18px; font-size: 15.5px; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
+    .prompt::before { content: '提示詞'; position: absolute; top: -10px; left: 14px; background: var(--shu); color: #fff; font-size: 12px; font-weight: 700; padding: 1px 10px; border-radius: 99px; letter-spacing: 1px; }
+    .prompt.alt::before { content: '也可以這樣問'; background: #64748b; }
+    .prompt mark { background: #fde68a; color: #1f2a3a; border-radius: 4px; padding: 0 3px; }
+    .prompt-row { display: flex; flex-direction: column; gap: 8px; }
+    .copy { align-self: flex-end; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 16px; border-radius: 10px; border: 1.5px solid var(--ai); background: #fff; color: var(--ai); font-weight: 700; cursor: pointer; font-size: 14.5px; }
+    .copy:hover { background: var(--ai); color: #fff; }
+    .copy.ok { background: #4d7a4a; border-color: #4d7a4a; color: #fff; }
+    .info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .info div { border-radius: 14px; padding: 12px 14px; font-size: 15px; line-height: 1.7; }
+    .info .why { background: #fbf3e2; }
+    .info .get { background: #e6f0e4; }
+    .info b { display: block; font-size: 13px; letter-spacing: 1px; margin-bottom: 2px; }
+    .info .why b { color: #8a5a0b; } .info .get b { color: #2f4d2d; }
+    .note { font-size: 14px; color: var(--muted); margin: 0; }
+    .tips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .tips div { background: #fff; border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow); }
+    .tips b { font-family: var(--serif); color: var(--ai); font-size: 17px; }
+    .tips p { margin: 6px 0 0; font-size: 15px; color: var(--ink2); }
+    .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: var(--sumi); color: #fff; padding: 10px 18px; border-radius: 99px; opacity: 0; transition: .25s; z-index: 100; pointer-events: none; }
+    .toast.show { opacity: 1; transform: translateX(-50%); }
+    @media (max-width: 760px) { .how, .info, .tips { grid-template-columns: 1fr; } .step { padding: 18px 16px; } .step-top { flex-wrap: wrap; } .check { margin-left: 60px; } .progress-box { top: 70px; } }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-in">
+      <a class="logo" href="./"><span class="logo-mark" aria-hidden="true">水</span><span class="logo-t">Prompt 開發說明</span></a>
+      <a class="btn btn-line" href="./">看成品網站</a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="tut-hero">
+      <span class="eyebrow shu" style="align-self:flex-start">提示詞教學</span>
+      <h1>6 步用 AI 做教學網站</h1>
+      <p>「神奇的水溶液」網站是用提示詞請 AI 一步步做出來的。整個過程可以分成 6 大步驟，每步都有關鍵提示詞，按「複製」貼給 AI（例如 Claude），把黃色的地方換成你自己的內容即可。</p>
+      <div class="how">
+        <div><b>① 複製</b>按每個提示詞旁的「複製」。</div>
+        <div><b>② 修改</b>把<mark style="background:#fde68a;border-radius:4px;padding:0 3px">黃色標示</mark>的地方換成你自己的內容。</div>
+        <div><b>③ 貼給 AI</b>看完結果再做下一步，做完就勾「我做完了」。</div>
+      </div>
+    </section>
+
+    <div class="progress-box" aria-live="polite"><b id="pg-t">完成 0 / 0 步</b><div class="bar"><span id="pg-b"></span></div></div>
+    <nav class="stage-nav" id="stage-nav" aria-label="步驟"></nav>
+
+    <div id="stages"></div>
+
+    <section class="stage" id="tips">
+      <div class="stage-h"><span>小技巧</span><h2>寫提示詞的 4 個訣竅</h2></div>
+      <div class="tips">
+        <div><b>1. 目標一次說清楚</b><p>做什麼、給誰用、在哪裡看、資料存哪裡、發布到哪裡。</p></div>
+        <div><b>2. 先要選項再決定</b><p>請 AI「先設計三個示意圖讓我挑選」，再混搭喜歡的部分。</p></div>
+        <div><b>3. 有問題就直說</b><p>「這個比較難達成」「可以更生動嗎？」，出錯就貼截圖問 why。</p></div>
+        <div><b>4. 教材一定要把關</b><p>公開前請 AI 檢查授權與正確性，老師也要逐題確認。</p></div>
+      </div>
+    </section>
+
+    <section class="stage" id="rtfc">
+      <div class="stage-h"><span>附錄</span><h2>AI 科學老師提示詞（RTFC）</h2></div>
+      <p>RTFC 是寫提示詞的好用架構：<b>Role 角色</b>、<b>Task 任務</b>、<b>Format 格式</b>、<b>Constraint 限制</b>。下面是本網站 AI 老師使用的預設提示詞，可以複製後改成你的單元。</p>
+      <div class="step">
+        <div class="prompt-row"><div class="prompt" id="rtfc-text"></div><button class="copy" type="button" data-copy="rtfc-text">📋 複製提示詞</button></div>
+      </div>
+    </section>
+    <div style="height:48px"></div>
+  </main>
+
+  <div class="seigaiha foot-wave" aria-hidden="true"></div>
+  <footer class="site-footer"><div class="wrap"><p>神奇的水溶液｜跟著做教學・<a href="./">回到網站</a>・<a href="https://github.com/profchwu/aqueous">GitHub 原始碼</a></p></div></footer>
+  <div class="toast" id="toast" role="status">已複製！</div>
+
+  <script src="js/tutorial-data.js"></script>
+  <script>
+  {
+    const $ = s => document.querySelector(s);
+    const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    // 〔〕包住的文字＝要換成自己的內容（顯示成黃色）
+    const show = t => esc(t).replace(/〔(.+?)〕/g, '<mark>$1</mark>');
+    const plain = t => t.replace(/〔(.+?)〕/g, '$1');
+    const store = { get() { try { return JSON.parse(localStorage.getItem('aq_tut6') || '[]'); } catch { return []; } }, set(v) { try { localStorage.setItem('aq_tut6', JSON.stringify(v)); } catch {} } };
+    let done = new Set(store.get());
+    const total = TUTORIAL.length;
+    let html = '', nav = '';
+    TUTORIAL.forEach((sp, i) => {
+      const n = i + 1, id = 'p' + n;
+      nav += `<a href="#step${n}">${n}. ${esc(sp.title)}</a>`;
+      html += `<article class="step${done.has(n) ? ' done' : ''}" id="step${n}" data-n="${n}">
+          <div class="step-top"><span class="step-n">${n}</span><div><h3>${esc(sp.title)}</h3><p>${esc(sp.what)}</p></div>
+            <label class="check"><input type="checkbox" ${done.has(n) ? 'checked' : ''}> 我做完了</label></div>
+          ${sp.prompts.map((p, k) => `<div class="prompt-row"><div class="prompt" id="${id}-${k}" data-raw="${esc(p)}">${show(p)}</div><button class="copy" type="button" data-copy="${id}-${k}">📋 複製</button></div>`).join('')}
+          ${sp.note ? `<p class="note">💬 ${esc(sp.note)}</p>` : ''}
+          <div class="info"><div class="why"><b>為什麼這樣問</b>${esc(sp.why)}</div><div class="get"><b>你會得到</b>${esc(sp.get)}</div></div>
+        </article>`;
+    });
+    $('#stages').innerHTML = `<section class="stage" style="padding-top:20px">${html}</section>`;
+    $('#stage-nav').innerHTML = nav + '<a href="#tips">小技巧</a><a href="#rtfc">RTFC 提示詞</a>';
+    $('#rtfc-text').textContent = RTFC_PROMPT; $('#rtfc-text').dataset.raw = RTFC_PROMPT;
+
+    function progress() { $('#pg-t').textContent = `完成 ${done.size} / ${total} 步`; $('#pg-b').style.width = `${done.size / total * 100}%`; }
+    progress();
+    document.addEventListener('change', e => {
+      const box = e.target.closest('.check input'); if (!box) return;
+      const art = box.closest('.step'), k = Number(art.dataset.n);
+      box.checked ? done.add(k) : done.delete(k); art.classList.toggle('done', box.checked); store.set([...done]); progress();
+    });
+    const toast = $('#toast'); let tt;
+    document.addEventListener('click', async e => {
+      const b = e.target.closest('[data-copy]'); if (!b) return;
+      const el = document.getElementById(b.dataset.copy), text = plain(el.dataset.raw || el.textContent);
+      try { await navigator.clipboard.writeText(text); }
+      catch { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch {} ta.remove(); }
+      b.classList.add('ok'); b.textContent = '✓ 已複製'; setTimeout(() => { b.classList.remove('ok'); b.textContent = b.dataset.copy === 'rtfc-text' ? '📋 複製提示詞' : '📋 複製'; }, 1800);
+      toast.textContent = '已複製！貼給 AI 前，記得把黃色的地方換成你的內容'; toast.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => toast.classList.remove('show'), 2200);
+    });
+  }
+  </script>
+</body>
+</html>
