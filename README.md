@@ -47,7 +47,7 @@ apps-script/Code.gs Google Apps Script（成績寫入試算表）
 - **全班使用（建議）**：Apps Script →「專案設定 → 指令碼屬性」新增 `GEMINI_API_KEY`。學生看不到金鑰，對話經 Apps Script 轉送，每分鐘上限 60 次。
 - **只在這台電腦使用**：在教師設定頁第 4 步，或網站 AI 對話視窗右上角 ⚙ 貼上金鑰；只存在該瀏覽器（localStorage），不會上傳。請勿在學生共用電腦輸入老師的金鑰。
 
-模型會自動選用最新的 Gemini Flash；要指定模型可在指令碼屬性加 `GEMINI_MODEL`。
+預設模型為 **gemini-3.5-flash-lite**（金鑰清單中沒有時自動選最新的 Flash）。可在教師設定頁「測試連線」後改選；全班模式也可在指令碼屬性加 `GEMINI_MODEL` 指定，或改 `js/config.js` 的 `AI_DEFAULT_MODEL`。模型忙碌時會自動重試並暫時改用其他 Flash 模型。
 
 ## 發布到 GitHub Pages
 

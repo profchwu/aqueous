@@ -13,7 +13,7 @@
  *
  * （選用）AI 科學老師：左側齒輪「專案設定」→ 最下方「指令碼屬性」→ 新增
  *     屬性 GEMINI_API_KEY，值貼上 Gemini API Key（https://aistudio.google.com/apikey）
- *   可另設 GEMINI_MODEL 指定模型；不設定會自動選用最新的 Flash 模型。
+ *   預設模型為 gemini-3.5-flash-lite（清單中沒有時自動選最新的 Flash）；可另設 GEMINI_MODEL 指定。
  *   金鑰只存在 Apps Script，學生與網站原始碼都看不到。
  *
  * 之後換別的試算表，只要在教師設定頁換網址，不必重新部署。
@@ -28,6 +28,8 @@ const ALLOWED = {
   '3-3水溶液的導電性': 5,
   '神奇的水溶液': 10
 };
+/** AI 老師預設模型（可在指令碼屬性 GEMINI_MODEL 改成其他模型） */
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
 function headersFor(n) {
@@ -107,7 +109,10 @@ function listModels_(key) {
   list.sort(function (a, b) {
     return (ver(b.id) - ver(a.id)) || (/preview|exp/.test(a.id) - /preview|exp/.test(b.id)) || (/flash/.test(b.id) - /flash/.test(a.id)) || (/lite/.test(a.id) - /lite/.test(b.id)) || (a.id.length - b.id.length);
   });
-  const rec = list.filter(function (m) { return /flash/.test(m.id) && !/lite|preview|exp/.test(m.id); })[0] || list[0];
+  const pref = DEFAULT_MODEL;
+  const rec = list.filter(function (m) { return m.id === pref; })[0]
+    || list.filter(function (m) { return m.id.indexOf(pref) === 0 && !/preview|exp/.test(m.id); })[0]
+    || list.filter(function (m) { return /flash/.test(m.id) && !/lite|preview|exp/.test(m.id); })[0] || list[0];
   list.forEach(function (m) { m.rec = !!rec && m.id === rec.id; });
   cache.put('gemini_models', JSON.stringify(list), 21600);
   return list;
@@ -117,7 +122,7 @@ function geminiModel_(key) {
   const fixed = PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL');
   if (fixed) return fixed;
   try { const rec = listModels_(key).filter(function (m) { return m.rec; })[0]; if (rec) return rec.id; } catch (err) {}
-  return 'gemini-flash-latest';
+  return DEFAULT_MODEL;
 }
 
 function chat_(data) {

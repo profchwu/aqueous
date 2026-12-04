@@ -34,6 +34,7 @@ const AITeacher = (() => {
   const api = { onExchange: null };
 
   /* ---------- 模型：列出可用模型、推薦最新的 Flash ---------- */
+  const defModel = () => (typeof SITE_CONFIG !== 'undefined' && SITE_CONFIG.AI_DEFAULT_MODEL) || 'gemini-3.5-flash-lite';
   const SKIP = /(embed|tts|image|audio|live|vision|robotics|computer|aqa|learnlm|gemma)/;
   const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
   function normModels(list) {
@@ -41,11 +42,13 @@ const AITeacher = (() => {
       .map(m => ({ id: m.name.replace(/^models\//, ''), name: m.displayName || m.name.replace(/^models\//, '') }))
       .filter(m => /^gemini-/.test(m.id) && !SKIP.test(m.id));
     out.sort((a, b) => (ver(b.id) - ver(a.id)) || (/preview|exp/.test(a.id) - /preview|exp/.test(b.id)) || (/flash/.test(b.id) - /flash/.test(a.id)) || (/lite/.test(a.id) - /lite/.test(b.id)) || (a.id.length - b.id.length));
-    const rec = out.find(m => /flash/.test(m.id) && !/lite|preview|exp/.test(m.id)) || out.find(m => /flash/.test(m.id)) || out[0];
+    const pref = defModel();
+    const rec = out.find(m => m.id === pref) || out.find(m => m.id.startsWith(pref) && !/preview|exp/.test(m.id)) || out.find(m => m.id.startsWith(pref))
+      || out.find(m => /flash/.test(m.id) && !/lite|preview|exp/.test(m.id)) || out.find(m => /flash/.test(m.id)) || out[0];
     out.forEach(m => { m.rec = !!rec && m.id === rec.id; });
     return out;
   }
-  function pickModel(list) { const m = normModels(list).find(x => x.rec); return m ? m.id : 'gemini-flash-latest'; }
+  function pickModel(list) { const m = normModels(list).find(x => x.rec); return m ? m.id : (defModel()); }
   /** 測試連線：用金鑰列出可用模型（不耗用額度） */
   async function listModels(key) {
     let r;
@@ -68,7 +71,7 @@ const AITeacher = (() => {
     const cached = ls.get(MODEL_LS);
     if (cached) return cached;
     try { const m = (await listModels(key)).find(x => x.rec); if (m) { ls.set(MODEL_LS, m.id); return m.id; } } catch {}
-    return 'gemini-flash-latest';
+    return defModel();
   }
 
   /* ---------- 呼叫 ---------- */

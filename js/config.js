@@ -14,6 +14,9 @@ const SITE_CONFIG = {
   //   也可以不填，改用「教師設定」頁（setup.html）產生的學生連結指定。
   SHEET_ID: '',
 
+  // AI 科學老師預設模型（清單中有這個模型就預設選它；沒有則自動選最新的 Flash）
+  AI_DEFAULT_MODEL: 'gemini-3.5-flash-lite',
+
   // 互動式線上教材（原網站連結）
   MATERIAL_URL: 'https://aqueous.framer.website/',
 
