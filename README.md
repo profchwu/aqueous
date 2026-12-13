@@ -31,12 +31,13 @@ apps-script/Code.gs Google Apps Script（成績寫入試算表）
 
 打開 **`setup.html`**（網站頁尾「教師設定」），照頁面三個步驟操作：
 
-1. 第一次使用：到 script.google.com 建新專案，貼上 `apps-script/Code.gs`，部署成「網頁應用程式」（執行身分：我；存取：所有人），取得 `/exec` 網址。
-2. 在教師設定頁貼上 `/exec` 網址與**要儲存的 Google 試算表網址** → 按「測試連線」（會自動建立 5 個測驗分頁）。
-3. 複製「學生連結」或投影 QR Code 給學生。學生從此連結進入後，成績就寫進該試算表。
+1. 將 apps-script/Code.gs 貼到 Apps Script。再依下列方式設定。
 
-換別的試算表：在教師設定頁換網址、重新產生學生連結即可，不必重新部署。
-也可把網址與試算表 ID 直接寫進 `js/config.js`（`SHEET_WEB_APP_URL`、`SHEET_ID`），網站首頁網址就會預設使用。
+在指令碼屬性設定 SHEET_ID（固定的試算表 ID）和 CLASS_CODES（JSON 物件，鍵為每人不同的隨機代碼，值為字串學號）。每個代碼請使用至少 16 位英數亂數，私下逐人發給學生。教師測試用另一個代碼，學號填 teacher。在編輯器執行 initializeClass 建立分頁。
+
+2. 以教師身分部署網頁應用程式，讓班級可連線。更新現有部署時選擇新版本，停用其餘舊版網址。
+3. 在 setup.html 貼上部署及試算表網址，使用教師代碼測試，分享學生連結。個人代碼只在私下傳送，請勿放進網址或 Git。
+4. 換班前先確認待傳成績已送達。新版只暫存本分頁的作答資料。
 
 > 試算表建議設為「限制」，只有老師能看；學生不需要試算表權限，成績由 Apps Script 代寫。
 
@@ -44,7 +45,7 @@ apps-script/Code.gs Google Apps Script（成績寫入試算表）
 
 到 [Google AI Studio](https://aistudio.google.com/apikey) 取得 Gemini API Key，二選一：
 
-- **全班使用（建議）**：Apps Script →「專案設定 → 指令碼屬性」新增 `GEMINI_API_KEY`。學生看不到金鑰，對話經 Apps Script 轉送，每分鐘上限 60 次。
+- **全班使用（建議）**：Apps Script →「專案設定 → 指令碼屬性」新增 `GEMINI_API_KEY`。學生看不到金鑰，對話經 Apps Script 轉送，每人每分鐘 6 次，全班每分鐘 60 次，每 UTC 日 500 次對話請求（模型重試可能額外計費）。
 - **只在這台電腦使用**：在教師設定頁第 4 步，或網站 AI 對話視窗右上角 ⚙ 貼上金鑰；只存在該瀏覽器（localStorage），不會上傳。請勿在學生共用電腦輸入老師的金鑰。
 
 提示詞採 **RTFC 架構**（Role／Task／Format／Constraint），可在教師設定頁第 5 步修改；全班模式請貼到指令碼屬性 `AI_PROMPT`。

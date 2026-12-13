@@ -108,9 +108,9 @@ Constraint（限制）
     };
   }
   async function viaProxy(contents, ctx) {
-    const r = await fetch(cfg().api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'chat', model: cfg().model || '', contents, ctx: String(ctx || '').slice(0, 2500) }) });
+    const r = await fetch(cfg().api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'chat', code: cfg().getCode(), sid: cfg().sid, model: cfg().model || '', contents, ctx: String(ctx || '').slice(0, 2500) }) });
     const j = await r.json();
-    if (!j.ok) throw new Error(j.error || 'proxy');
+    if (!j.ok) { cfg().resetCode(); throw new Error(j.error || 'proxy'); }
     if (j.fallback) notice(`（${j.fallback} 目前太忙，這次改用 ${j.model} 回答）`);
     return j.text;
   }

@@ -5,9 +5,10 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  try { localStorage.removeItem('aq_profile'); } catch {}
   const store = {
-    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式等 */ } }
+    get(k, d) { try { const v = sessionStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+    set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式等 */ } }
   };
   /* 成績回傳設定：學生連結 ?api=…&sid=… 會記在此裝置；否則用 config.js 預設值 */
   const CFG = (() => {
@@ -18,7 +19,33 @@
     if (!okApi(c.api)) c = {};
     return { api: c.api || SITE_CONFIG.SHEET_WEB_APP_URL || '', sid: c.sid || SITE_CONFIG.SHEET_ID || '', model: c.model || '' };
   })();
+  // Older versions queued unsent work in persistent storage.
+  try {
+    const legacy = JSON.parse(localStorage.getItem('aq_pending') || '[]');
+    if (CFG.sid && Array.isArray(legacy) && legacy.some(item => item.payload?.sid === CFG.sid)
+        && confirm('本機有此班級舊版待傳成績。若是你自己的裝置，是否移到本分頁並在關閉前重新上傳？')) {
+      const pending = legacy.filter(item => item.payload?.sid === CFG.sid);
+      const remaining = legacy.filter(item => item.payload?.sid !== CFG.sid);
+      sessionStorage.setItem('aq_pending', JSON.stringify(store.get('aq_pending', []).concat(pending)));
+      localStorage.setItem('aq_pending', JSON.stringify(remaining));
+    }
+  } catch {}
+  let code = '';
+  CFG.getCode = () => {
+    if (!code) code = (prompt('請輸入教師私下發給你的個人代碼') || '').trim();
+    if (!code) throw new Error('需要個人代碼');
+    return code;
+  };
+  CFG.resetCode = () => { code = ''; };
   window.AQ_CFG = CFG;
+  $('#end-session').onclick = () => {
+    if (!confirm('確定清除本分頁與舊版的個人資料、作答紀錄及尚未送出的成績？')) return;
+    for (const key of ['aq_profile', 'aq_history', 'aq_pending', 'aq_cfg', 'aq_gemini_key']) {
+      sessionStorage.removeItem(key);
+      localStorage.removeItem(key);
+    }
+    location.replace(location.pathname + location.search);
+  };
   const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const pad = n => String(n).padStart(2, '0');
   const fmtTime = d => `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -220,7 +247,7 @@
       st.chat.length ? st.chat.join('\n\n').slice(0, 4500) : '（本次未使用 AI 老師）',
       ...contents, diagnosis
     ];
-    const payload = { sid: CFG.sid, sheet: quiz.sheet, row };
+    const payload = { submissionId: crypto.randomUUID(), sid: CFG.sid, sheet: quiz.sheet, row };
     const diagIdx = row.length - 1;
     const rec = { id: Date.now(), quiz: quiz.id, title: quiz.title, date: fmtTime(new Date()), score, total, n: qs.length, time: totalTime, nick: user.nick, sent: false };
     const hist = store.get('aq_history', []); hist.unshift(rec); store.set('aq_history', hist.slice(0, 100));
@@ -275,8 +302,16 @@
   function aiOn() { return !!(window.AITeacher && AITeacher.available()); }
 
   async function send(payload) {
-    // Apps Script 不支援 CORS 預檢，使用 text/plain + no-cors；送出即視為成功
-    await fetch(CFG.api, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+    if (!payload.submissionId) payload.submissionId = crypto.randomUUID();
+    if (payload.sid !== CFG.sid) throw new Error('班級不符');
+    const response = await fetch(CFG.api, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...payload, code: CFG.getCode() })
+    });
+    if (!response.ok || (await response.json()).ok !== true) {
+      CFG.resetCode();
+      throw new Error('送出失敗');
+    }
   }
   function markSent(id) { const h = store.get('aq_history', []); const r = h.find(x => x.id === id); if (r) { r.sent = true; store.set('aq_history', h); } }
 
@@ -289,7 +324,7 @@
       if (box) box.innerHTML = '<p class="up up-ok">✅ 成績已送出給老師！</p>';
     } catch {
       const q = store.get('aq_pending', []); q.push({ id, payload }); store.set('aq_pending', q);
-      if (box) box.innerHTML = '<p class="up up-no">⚠️ 網路不穩，成績暫存在這台裝置。恢復連線後到「我的紀錄」按「重新上傳」。</p>';
+      if (box) box.innerHTML = '<p class="up up-no">⚠️ 未確認送達。請核對學號、代碼和網路，關閉分頁前到「我的紀錄」按「重新上傳」。</p>';
     }
   }
   async function flushPending(btn) {
@@ -308,7 +343,7 @@
       <div class="wrap narrow">
         <a class="back" href="#">← 回首頁</a>
         <h1 class="page-h">📊 我的測驗紀錄</h1>
-        <p class="muted">紀錄只保存在這台裝置的瀏覽器中；正式成績以老師的 Google 試算表為準。</p>
+        <p class="muted">紀錄暫存於本分頁，請在關閉前確認送達；正式成績以老師的 Google 試算表為準。</p>
         ${pend.length ? `<div class="pending">有 <b>${pend.length}</b> 筆成績尚未上傳。<button type="button" class="btn btn-shu" id="flush">重新上傳</button></div>` : ''}
         ${h.length ? `<div class="rec-list">${h.map(r => `
           <div class="rec">
@@ -337,7 +372,7 @@
         <h2>成績與個人資料</h2>
         <ul>
           <li>登入時填寫的電子信箱、學號與暱稱，只會隨測驗成績送到授課老師的 Google 試算表，用於教學評量。</li>
-          <li>「我的紀錄」只存在學生自己的瀏覽器，可隨時清除。</li>
+          <li>作答紀錄與待傳成績暫存在本分頁。AI 對話會送往 Gemini，並隨成績交給老師。離開前請按「結束並清除」。</li>
         </ul>
         <h2>外部資源</h2>
         <p>「延伸探索」區的網站僅提供連結，內容著作權屬各原網站所有。</p>

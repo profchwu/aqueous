@@ -1,27 +1,4 @@
-/**
- * 神奇的水溶液：測驗成績回傳 Google 試算表（可指定任一試算表）
- * ------------------------------------------------------------
- * 只需安裝一次（約 3 分鐘）：
- *  1. 到 https://script.google.com 按「新專案」
- *  2. 刪除預設內容，貼上本檔全部程式碼，按 💾 儲存（專案名稱可取「水溶液成績回傳」）
- *  3. 右上角「部署」→「新增部署作業」→ 齒輪選「網頁應用程式」
- *       執行身分：我
- *       誰可以存取：所有人
- *     → 部署 → 依指示授權 → 複製「網頁應用程式網址」（.../exec）
- *  4. 打開網站的「教師設定」頁（setup.html），貼上這個網址與想儲存的試算表網址，
- *     按「測試連線」→「產生學生連結」。
- *
- * （選用）AI 科學老師：左側齒輪「專案設定」→ 最下方「指令碼屬性」→ 新增
- *     屬性 GEMINI_API_KEY，值貼上 Gemini API Key（https://aistudio.google.com/apikey）
- *   提示詞：預設使用下方 DEFAULT_PROMPT（RTFC 架構）；要修改可新增屬性 AI_PROMPT（教師設定頁可編輯後複製）。
- *   預設模型為 gemini-3.5-flash-lite（清單中沒有時自動選最新的 Flash）；可另設 GEMINI_MODEL 指定。
- *   金鑰只存在 Apps Script，學生與網站原始碼都看不到。
- *
- * 之後換別的試算表，只要在教師設定頁換網址，不必重新部署。
- * 試算表必須是「你（部署者）有編輯權」的檔案；缺少的分頁會自動建立並加上標題列。
- * 修改本程式後：部署 → 管理部署作業 → 編輯 → 版本選「新版本」，網址不變。
- */
-
+/** 在指令碼屬性設定 SHEET_ID（固定的試算表 ID）和 CLASS_CODES（JSON 物件，鍵為每人不同的隨機代碼，值為字串學號）。每個代碼請使用至少 16 位英數亂數，私下逐人發給學生。教師測試用另一個代碼，學號填 teacher。在編輯器執行 initializeClass 建立分頁。 */
 const ALLOWED = {
   '前測': 10,
   '3-1水溶液中的物質': 5,
@@ -42,40 +19,53 @@ function headersFor(n) {
   return h;
 }
 
-function openBook_(sid) {
-  if (sid) return SpreadsheetApp.openById(String(sid).replace(/[^A-Za-z0-9_-]/g, ''));
-  const active = SpreadsheetApp.getActiveSpreadsheet(); // 綁定在試算表內時可不指定
-  if (!active) throw new Error('沒有指定試算表');
-  return active;
+function openBook_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) throw new Error('尚未設定班級');
+  return SpreadsheetApp.openById(id);
+}
+
+function initializeClass() {
+  const book = openBook_();
+  Object.keys(ALLOWED).forEach(name => ensureSheet_(book, name));
 }
 
 function ensureSheet_(ss, name) {
   let sh = ss.getSheetByName(name);
   if (!sh) {
     sh = ss.insertSheet(name);
+    const extra = headersFor(ALLOWED[name]).length + 1 - sh.getMaxColumns();
+    if (extra > 0) sh.insertColumnsAfter(sh.getMaxColumns(), extra);
     sh.appendRow(headersFor(ALLOWED[name]));
     sh.setFrozenRows(1);
   }
   return sh;
 }
 
-/** 測試連線：GET ?action=ping&sid=試算表ID，回傳試算表名稱，並建立缺少的分頁 */
-function doGet(e) {
-  const p = (e && e.parameter) || {};
-  if (p.action === 'aiping') return out_({ ok: true, ai: !!geminiKey_() });
-  if (p.action === 'models') {
-    const key = geminiKey_();
-    if (!key) return out_({ ok: false, error: '尚未設定 GEMINI_API_KEY（專案設定 → 指令碼屬性）' });
-    try { CacheService.getScriptCache().remove('gemini_models'); return out_({ ok: true, models: listModels_(key) }); }
-    catch (err) { return out_({ ok: false, error: String(err.message || err) }); }
-  }
-  if (p.action !== 'ping') return out_({ ok: true, service: '神奇的水溶液 成績回傳' });
+function doGet() {
+  return out_({ ok: true, service: '神奇的水溶液' });
+}
+
+function reserveChat_(student) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(5000);
   try {
-    const ss = openBook_(p.sid);
-    Object.keys(ALLOWED).forEach(function (n) { ensureSheet_(ss, n); });
-    return out_({ ok: true, name: ss.getName(), url: ss.getUrl(), tabs: Object.keys(ALLOWED), ai: !!geminiKey_() });
-  } catch (err) {
-    return out_({ ok: false, error: String(err) });
+    const props = PropertiesService.getScriptProperties();
+    const minute = Math.floor(Date.now() / 60000);
+    const day = Math.floor(minute / 1440);
+    const usage = JSON.parse(props.getProperty('CHAT_USAGE') || '{}');
+    if (usage.day !== day) Object.assign(usage, { day, total: 0 });
+    if (usage.minute !== minute) Object.assign(usage, { minute, count: 0, users: {} });
+    const key = 'id_' + student;
+    const used = usage.users[key] || 0;
+    if (used >= 6 || usage.count >= 60 || usage.total >= 500) return false;
+    usage.users[key] = used + 1;
+    usage.count++;
+    usage.total++;
+    props.setProperty('CHAT_USAGE', JSON.stringify(usage));
+    return true;
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -125,12 +115,6 @@ function geminiModel_(key) {
 function chat_(data) {
   const key = geminiKey_();
   if (!key) return { ok: false, error: 'AI 老師尚未設定（缺 GEMINI_API_KEY）' };
-  // 簡易流量限制：每分鐘最多 60 次
-  const cache = CacheService.getScriptCache(), slot = 'rate_' + Math.floor(Date.now() / 60000);
-  const used = Number(cache.get(slot) || 0);
-  if (used >= 60) return { ok: false, error: '現在問的人太多了，請過一分鐘再試。' };
-  cache.put(slot, String(used + 1), 120);
-
   const contents = (Array.isArray(data.contents) ? data.contents : []).slice(-12).map(function (c) {
     return { role: c.role === 'model' ? 'model' : 'user', parts: [{ text: String((c.parts && c.parts[0] && c.parts[0].text) || '').slice(0, 1500) }] };
   }).filter(function (c) { return c.parts[0].text; });
@@ -173,9 +157,31 @@ function chat_(data) {
 function doPost(e) {
   let data;
   try { data = JSON.parse(e.postData.contents); } catch (err) { return out_({ ok: false, error: 'bad json' }); }
-  if (data.action === 'chat') {
-    try { return out_(chat_(data)); } catch (err) { return out_({ ok: false, error: String(err) }); }
+  const props = PropertiesService.getScriptProperties();
+  const denied = () => out_({ ok: false, error: '請確認班級、學號和個人代碼' });
+  if (!data || typeof data.code !== 'string' || !/^[a-zA-Z0-9_-]{16,128}$/.test(data.code)) return denied();
+  const roster = JSON.parse(props.getProperty('CLASS_CODES') || '{}');
+  if (!Object.prototype.hasOwnProperty.call(roster, data.code)) return denied();
+  const student = roster[data.code];
+  if (typeof student !== 'string' || !student || data.sid !== props.getProperty('SHEET_ID') || !data.sid) return denied();
+  try {
+    if (data.action === 'ping' && student === 'teacher') {
+      const book = openBook_();
+      const ready = Object.keys(ALLOWED).every(name => book.getSheetByName(name));
+      return out_({ ok: ready, name: book.getName(), error: ready ? '' : '請先執行 initializeClass' });
+    }
+    if (data.action === 'models' && student === 'teacher') {
+      return out_({ ok: true, models: listModels_(geminiKey_()) });
+    }
+    if (data.action === 'chat') {
+      if (!reserveChat_(student)) return out_({ ok: false, error: '已達個人或班級用量上限' });
+      return out_(chat_(data));
+    }
+  } catch {
+    return out_({ ok: false, error: '請老師檢查班級或 AI 設定' });
   }
+  if (data.action || student === 'teacher' || !Array.isArray(data.row) || data.row[2] !== student) return denied();
+  if (!Object.prototype.hasOwnProperty.call(ALLOWED, data.sheet)) return denied();
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -187,10 +193,19 @@ function doPost(e) {
       if (/^[=+\-@]/.test(s)) s = "'" + s; // 避免被當成公式
       return s;
     });
-    ensureSheet_(openBook_(data.sid), data.sheet).appendRow(row);
+    const sheet = openBook_().getSheetByName(data.sheet);
+    if (!sheet) return out_({ ok: false, error: '請老師初始化班級' });
+    // Keep a stable submission ID in the same row so retries survive a lost response.
+    if (typeof data.submissionId !== 'string' || !/^[a-f0-9-]{36}$/.test(data.submissionId)) return denied();
+    const column = row.length + 1;
+    if (column > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), column - sheet.getMaxColumns());
+    if (!sheet.getRange(1, column).getValue()) sheet.getRange(1, column).setValue('提交識別碼');
+    const existing = sheet.getRange(1, column, sheet.getLastRow(), 1)
+      .createTextFinder(data.submissionId).matchEntireCell(true).findNext();
+    if (!existing) sheet.appendRow(row.concat(data.submissionId));
     return out_({ ok: true });
   } catch (err) {
-    return out_({ ok: false, error: String(err) });
+    return out_({ ok: false, error: '寫入失敗' });
   } finally {
     lock.releaseLock();
   }

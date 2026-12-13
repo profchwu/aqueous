@@ -83,7 +83,7 @@
     </section>
 
     <section class="card">
-      <h2><span class="num">3</span>第一次使用：部署 Apps Script（只需一次）</h2>
+      <h2><span class="num">3</span>部署 Apps Script 與設定班級</h2>
       <ol class="guide">
         <li>開啟 <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">script.google.com 新專案 ↗</a>（用要存成績的 Google 帳號）。</li>
         <li>刪除預設內容，按下方「複製程式碼」後貼上，按 💾 儲存。</li>
@@ -92,7 +92,7 @@
       </ol>
       <div class="row"><button class="btn btn-sumi" id="copycode" type="button">複製程式碼</button><span class="hint" id="codehint"></span></div>
       <pre class="code" id="code">載入中…</pre>
-      <p class="hint">之後要換成別的試算表，只要回到這頁換試算表網址、重新產生學生連結即可，不必重新部署。</p>
+      <p class="hint">在指令碼屬性設定 SHEET_ID（固定的試算表 ID）和 CLASS_CODES（JSON 物件，鍵為每人不同的隨機代碼，值為字串學號）。每個代碼請使用至少 16 位英數亂數，私下逐人發給學生。教師測試用另一個代碼，學號填 teacher。在編輯器執行 initializeClass 建立分頁。</p>
     </section>
 
     <section class="card shu" id="ai">
@@ -163,6 +163,16 @@
     const base = new URL('./', location.href).href;
 
     function show(cls, html) { status.hidden = false; status.className = 'status ' + cls; status.innerHTML = html; }
+    async function teacherRequest(action, options = {}) {
+      const url = api.value.trim();
+      if (!okApi(url)) throw new Error('請核對部署網址');
+      const code = prompt('輸入教師專用代碼');
+      if (!code) throw new Error('需要教師代碼');
+      return fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ ...options, action, code: code.trim(), sid: sheetId(sheet.value.trim()) })
+      });
+    }
     function build() {
       const a = api.value.trim(), id = sheetId(sheet.value.trim());
       store.set('aq_teacher', Object.assign(store.get('aq_teacher'), { api: a, sheet: sheet.value.trim() }));
@@ -184,7 +194,7 @@
       if (!id) return show('st-no', '看不出試算表 ID，請貼上完整的 Google 試算表網址。');
       show('st-ing', '⏳ 連線中…（第一次可能需要 5–10 秒）');
       try {
-        const r = await fetch(`${a}?action=ping&sid=${id}`, { redirect: 'follow' });
+        const r = await teacherRequest('ping');
         const j = await r.json();
         if (j.ok) { show('st-ok', `✅ 連線成功！成績會寫入「<b>${(j.name || '').replace(/[<>&]/g, '')}</b>」，5 個測驗分頁已準備好。`); build(); }
         else show('st-no', '❌ 連不到試算表：' + String(j.error || '').replace(/[<>&]/g, '') + '<br>請確認部署 Apps Script 的帳號對這個試算表有<b>編輯權</b>。');
@@ -217,7 +227,7 @@
       if (!okApi(a)) return aiS('#aistatus-proxy', 'st-no', '請先在第 1 步貼上 Apps Script 網址。');
       aiS('#aistatus-proxy', 'st-ing', '⏳ 測試連線中…');
       try {
-        const j = await (await fetch(`${a}?action=models`)).json();
+        const j = await (await teacherRequest("models")).json();
         if (!j.ok) return aiS('#aistatus-proxy', 'st-no', '❌ ' + String(j.error || '').replace(/[<>&]/g, '') + (!j.error ? '<br>看起來是舊版 Apps Script，請貼上最新程式碼並重新部署（新版本）。' : ''));
         AITeacher.fillModels($('#pmodel'), j.models, savedT.model);
         $('#pmodel-wrap').hidden = false; $('#pask-wrap').hidden = false; build();
@@ -229,7 +239,7 @@
       const m = $('#pmodel').value;
       aiS('#aistatus-proxy', 'st-ing', `⏳ 用「${m}」試問一句…`);
       try {
-        const r = await fetch(api.value.trim(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'chat', model: m, contents: [{ role: 'user', parts: [{ text: '請用一句話跟五年級學生打招呼。' }] }], ctx: '' }) });
+        const r = await teacherRequest('chat', { model: m, contents: [{ role: 'user', parts: [{ text: '請用一句話跟五年級學生打招呼。' }] }], ctx: '' });
         const j = await r.json();
         if (j.ok) aiS('#aistatus-proxy', 'st-ok', `✅ AI 老師上線了（實際使用：${String(j.model).replace(/[<>&]/g, '')}${j.fallback ? '，所選模型太忙已自動改用' : ''}）：「${String(j.text).replace(/[<>&]/g, '').slice(0, 80)}」<br>學生連結已更新，請重新複製。`);
         else aiS('#aistatus-proxy', 'st-no', '❌ ' + AITeacher.friendly(new Error(j.error)));
